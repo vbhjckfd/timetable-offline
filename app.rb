@@ -33,6 +33,52 @@ def eng_name_for(code, api_name)
   name.gsub(/\s*№\s*/, ' #').strip
 end
 
+# Stop names the API spells wrong: typos, and a full stop for the comma after a village.
+STOP_NAME_FIXES = {
+  'Ребілітаційний центр Незламні' => 'Реабілітаційний центр Незламні',
+  'Воля Гамулецька, Народний Дім' => 'Воля Гамулецька, Народний дім',
+  'Брюховичі. Смолиста' => 'Брюховичі, Смолиста',
+  'Брюховичі. Вокзал' => 'Брюховичі, Вокзал',
+  'Винники. Козацька' => 'Винники, Козацька',
+  'Винники. Франка' => 'Винники, Франка',
+  'Лисиничі.Героїв Крут' => 'Лисиничі, Героїв Крут'
+}.freeze
+
+def fixed_stop_name(name)
+  STOP_NAME_FIXES.fetch(name, name)
+end
+
+# A schedule sheet's stop list has room for about 500 px of name; these would shrink far
+# past that, so the sheet prints them shorter (Ukrainian and English alike).
+SHORT_NAMES = {
+  'Лікувально-діагностичний центр "Виговського"' => 'ЛДЦ "Виговського"',
+  'Лікувально-діагностичний центр "Левандівка"' => 'ЛДЦ "Левандівка"',
+  'Лікувально-діагностичний центр "Сихів"' => 'ЛДЦ "Сихів"',
+  'Лікувально-діагностичний центр Сихів' => 'ЛДЦ "Сихів"',
+  'Коледж інформаційних технологій' => 'Коледж ІТ',
+  'Залізничний вокзал Підзамче' => 'Вокзал Підзамче',
+  'Католицький університет' => 'УКУ',
+  'Академія сухопутних військ' => 'НАСВ',
+  'Театр опери та балету' => 'Оперний театр',
+  'Реабілітаційний центр Незламні' => 'Центр «Незламні»',
+  'Рудно, Володимира Великого' => 'Рудно, В. Великого',
+  'Дубляни, Землевпорядний факультет' => 'Дубляни, Землевпорядний ф-т',
+  'Голосківський цвинтар, 36 поле' => 'Голосківський цв., 36 поле',
+  'Музей народної архітектури' => 'Музей нар. архітектури',
+  'Коледж харчових технологій' => 'Коледж харч. технологій',
+  'Брюховичі, Пожежна частина' => 'Брюховичі, Пожежна ч.',
+  'Коломийська - Трильовського' => 'Коломийська-Трильовського',
+  'Shevchenkivskyi district administration' => 'Shevchenkivskyi district admin.',
+  'Zaliznychnyi district administration' => 'Zaliznychnyi district admin.',
+  'Sykhivskyi district administration' => 'Sykhivskyi district admin.',
+  'Vynnyky, Ophthalmologic polyclinic' => 'Vynnyky, Eye clinic',
+  'Hnat Khotkevych Palace of Culture' => 'Khotkevych Palace of Culture'
+}.freeze
+
+def short_name(name)
+  SHORT_NAMES.fetch(name, name)
+end
+
 def detect_layout(transfers)
   routeTypesCount = transfers.keys.length
   routesCount = transfers.values.flatten.length
@@ -519,7 +565,7 @@ class App < Sinatra::Base
       halt 404, erb(:not_found, layout: false, content_type: 'text/html') if response.status == 404
       halt 503, 'Сервіс тимчасово недоступний' unless response.success?
 
-      parse_api_json(response)
+      parse_api_json(response).tap { |stop| stop['name'] = fixed_stop_name(stop['name']) }
     end
 
     # Trams and trolleybuses stopping within NEARBY_METRES of loc, from the stops there
@@ -552,7 +598,9 @@ class App < Sinatra::Base
       response = api_get("/routes/static/#{ERB::Util.url_encode(route_id)}")
       halt 503, 'Сервіс тимчасово недоступний' unless response.success?
 
-      parse_api_json(response)
+      parse_api_json(response).tap do |route|
+        Array(route['stops']).flatten.each { |stop| stop['name'] = fixed_stop_name(stop['name']) if stop.is_a?(Hash) }
+      end
     end
   end
 

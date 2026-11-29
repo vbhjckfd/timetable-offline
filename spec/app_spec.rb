@@ -709,7 +709,18 @@ RSpec.describe App do
                      route_stop(82, 'Залізничний вокзал Підзамче', 49.808),
                      route_stop(83, 'Залізничний вокзал Підзамче', 49.8082)])
       get "/#{STOP_CODE}/schedule"
-      expect(last_response.body.scan('Залізничний вокзал Підзамче').length).to eq(1)
+      expect(last_response.body.scan('Вокзал Підзамче').length).to eq(1)
+    end
+
+    it 'fixes API stop names and lists long ones by their short names' do
+      stub_route(7, [route_stop(80, 'Стрийський ринок', 49.8, %w[06:13]),
+                     route_stop(81, 'Лисиничі.Героїв Крут', 49.804),
+                     route_stop(82, 'Ребілітаційний центр Незламні', 49.808),
+                     route_stop(83, 'Залізничний вокзал Підзамче', 49.812)])
+      get "/#{STOP_CODE}/schedule"
+      body = last_response.body
+      expect(body).not_to include('Героїв Крут', 'Ребілітаційний', 'Залізничний')
+      expect(body).to include('Центр «Незламні»', 'Вокзал Підзамче')
     end
 
     it 'keeps the minutes badge of a long stop name inside the sheet' do

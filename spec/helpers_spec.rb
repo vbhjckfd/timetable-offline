@@ -497,3 +497,25 @@ RSpec.describe '#schedule_for' do
     expect(rows[7]['transfers']).to eq([])
   end
 end
+
+RSpec.describe '#short_name' do
+  it 'shortens a long stop name for the sheet, Ukrainian or English' do
+    expect(short_name('Лікувально-діагностичний центр "Сихів"')).to eq('ЛДЦ "Сихів"')
+    expect(short_name('Shevchenkivskyi district administration')).to eq('Shevchenkivskyi district admin.')
+  end
+
+  it 'leaves other names as they are' do
+    expect(short_name('Шухевича')).to eq('Шухевича')
+  end
+end
+
+RSpec.describe '#fixed_stop_name' do
+  it "corrects the API's typos and village separators" do
+    expect(fixed_stop_name('Ребілітаційний центр Незламні')).to eq('Реабілітаційний центр Незламні')
+    expect(fixed_stop_name('Лисиничі.Героїв Крут')).to eq('Лисиничі, Героїв Крут')
+  end
+
+  it 'leaves other names as they are' do
+    expect(fixed_stop_name('Шухевича')).to eq('Шухевича')
+  end
+end
