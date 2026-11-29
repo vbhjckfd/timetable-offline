@@ -57,8 +57,8 @@
   lanes = parallel_lanes(route, stop_rows)
   lane_x = ->(slot) { (2781.05 - 29.53 * slot).round(2) }
   at_row = ->(lane, i) { lane[:runs].any? { |a, b| (a..b).cover?(i) } }
-  # A stop's marker spans the lanes stopping there; on its own line it is the sheet's short one.
-  pill_left = ->(i) { slots = lanes.each_index.select { |k| at_row.(lanes[k], i) }; slots.empty? ? 2794.76 : lane_x.(slots.max) }
+  # A stop's marker spans the lanes stopping there; on its own line it is a circle on the line.
+  pill_left = ->(i) { slots = lanes.each_index.select { |k| at_row.(lanes[k], i) }; slots.empty? ? line_x : lane_x.(slots.max) }
 
   # A route badge centred on 0,0: trams in a diamond, trolleybuses in a square, buses as
   # their round route sign (a square cannot fit "А03").
@@ -98,6 +98,7 @@ viewBox="0 0 3508 2480.4"
     .fil2 {fill:#FEFEFE}
     .fil3 {fill:#2B2A29}
     .fil4 {fill:#9DA7B3}
+    .en {fill:#4D4D4D}
     .fil5 {fill:none}
     .fil6 {fill:#FECD27}
     .fnt2 {font-size:58.33px}
@@ -115,17 +116,17 @@ viewBox="0 0 3508 2480.4"
   <image xlink:href="<%= icon_href(pictogram) %>" x="440" y="100" width="140" height="210"/>
   <text x="661.15" y="217.42" class="fil3" style="font-size:<%= (100 * title_scale).round(2) %>px"><%= e.(data['name']) %></text>
   <% unless title_en.empty? %>
-  <text x="661.15" y="302.25" class="fil4" style="font-size:<%= (75 * title_scale).round(2) %>px"><%= e.(title_en) %></text>
+  <text x="661.15" y="302.25" class="en" style="font-size:<%= (75 * title_scale).round(2) %>px"><%= e.(title_en) %></text>
   <% end %>
   <line class="fil5 str0" x1="140.71" y1="554.97" x2="2408.74" y2="554.97"/>
 
   <% columns.each do |col| dx = col[:dx] %>
   <text x="<%= 174.42 + dx %>" y="474.97" class="fil3 fnt2"><%= col[:ua] %></text>
-  <text x="<%= 174.42 + dx %>" y="526.25" class="fil4 fnt3"><%= col[:en] %></text>
+  <text x="<%= 174.42 + dx %>" y="526.25" class="en fnt3"><%= col[:en] %></text>
   <text x="<%= 172.43 + dx %>" y="607.94" class="fil3 fnt3">години</text>
-  <text x="<%= 237.23 + dx %>" y="645.93" class="fil4 fnt5">hours</text>
+  <text x="<%= 237.23 + dx %>" y="645.93" class="en fnt5">hours</text>
   <text x="<%= 379.13 + dx %>" y="607.94" class="fil3 fnt3">хвилини</text>
-  <text x="<%= 379.13 + dx %>" y="645.93" class="fil4 fnt5">minutes</text>
+  <text x="<%= 379.13 + dx %>" y="645.93" class="en fnt5">minutes</text>
   <line class="fil5 str0" x1="<%= col[:divider] %>" y1="663.41" x2="<%= col[:divider] %>" y2="2228.23"/>
   <% rows.each_with_index do |h, i| y = (726.13 + row_step * i).round(2) %>
   <text x="<%= 323 + dx %>" y="<%= y %>" text-anchor="end" class="hour fil3"><%= h % 24 %></text>
@@ -138,16 +139,15 @@ viewBox="0 0 3508 2480.4"
   <% end %>
   <% end %>
 
-  <%# A line over rows a..b, from y1 to y2: solid, but dashed across each gap row's
-      skipped stops, from the stop before the gap to the stop after it. %>
+  <%# A line over rows a..b, from y1 to y2: solid, but dotted (round dots as wide as the
+      line) across each gap row's skipped stops, from the stop before the gap to the stop after it. %>
   <% gaps = (0..last).select { |i| sheet_rows[i]['gap'] }
-     dash = "#{(30 * text_scale).round(2)} #{(20 * text_scale).round(2)}"
      track = lambda do |x, y1, y2, a, b, stroke, width|
        inner = gaps.select { |g| a < g && g < b }
        ys = [y1, *inner.flat_map { |g| [row_y.(g - 1), row_y.(g + 1)] }, y2]
        ys.each_cons(2).each_with_index.map do |(p, q), k|
          %(<line x1="#{x}" y1="#{p}" x2="#{x}" y2="#{q}" stroke="#{e.(stroke)}" stroke-width="#{width}") +
-           (k.odd? ? %( stroke-dasharray="#{dash}"/>) : '/>')
+           (k.odd? ? %( stroke-dasharray="0 #{(width * 2.2).round(2)}" stroke-linecap="round"/>) : '/>')
        end.join("\n  ")
      end %>
   <%= track.(line_x, row_y.(0), row_y.(last), 0, last, color, 23.62) %>
@@ -176,12 +176,18 @@ viewBox="0 0 3508 2480.4"
   <%# Each stop's marker, with the other electric kind's interchanges to its left: badges,
       the kind's pictogram, and a dotted lead to the marker. %>
   <%# A group just below leaving badges steps down out of their way, its dotted lead slanting. %>
+  <%# On its own line (no lanes alongside) a stop is a circle, like the sheet's. %>
   <% stop_rows.each_with_index do |transfers, i| left = pill_left.(i); cy = row_y.(i)
+     alone = lanes.none? { |l| at_row.(l, i) }
      n = i.zero? ? 0 : ending.fetch(i - 1, []).length
      below = n < 2 ? 0 : (77.7 + (n > 2 ? 37.8 : 37.8 * (n - 1)) + 27) * text_scale
      drop = [(below + 4 * text_scale - (cy - row_y.(i - 1) - 55 * text_scale)) / text_scale, 0].max.round(2) %>
   <% next if sheet_rows[i]['gap'] %>
+  <% if alone %>
+  <circle cx="<%= line_x %>" cy="<%= cy %>" r="14.76" class="fil2 str9"/>
+  <% else %>
   <rect x="<%= (left - 14.76).round(2) %>" y="<%= (cy - 14.76).round(2) %>" width="<%= (line_x - left + 29.52).round(2) %>" height="29.52" rx="14.76" class="fil2 str9"/>
+  <% end %>
   <% groups = other_electric(route, transfers + Array(sheet_rows[i]['nearby']),
                              lanes.select { |l| at_row.(l, i) }.map { |l| l[:route]['route'] }); next if groups.empty? %>
   <g transform="translate(<%= (left - 14.76).round(2) %> <%= cy %>) scale(<%= text_scale.round(4) %>)">
@@ -201,7 +207,7 @@ viewBox="0 0 3508 2480.4"
   <rect x="2851.46" y="172.51" width="535.57" height="139.01" rx="25.53" ry="23.62" class="fil5 str11"/>
   <text x="2869.92" y="237.85" class="fil3 fnt2" style="font-size:<%= (58.33 * [1.0, 440 / natgrotesk_width(data['name'], 58.33)].min).round(2) %>px"><%= e.(data['name']) %></text>
   <% unless title_en.empty? %>
-  <text x="2869.92" y="285.1" class="fil4 fnt3" style="font-size:<%= (45.83 * [1.0, 440 / natgrotesk_width(title_en, 45.83)].min).round(2) %>px"><%= e.(title_en) %></text>
+  <text x="2869.92" y="285.1" class="en fnt3" style="font-size:<%= (45.83 * [1.0, 440 / natgrotesk_width(title_en, 45.83)].min).round(2) %>px"><%= e.(title_en) %></text>
   <% end %>
 
   <polyline class="fil5 str12" points="3363.82,247.41 3347.16,264.07 3330.49,247.41"/>
@@ -219,7 +225,7 @@ viewBox="0 0 3508 2480.4"
   <g transform="translate(2869.92 <%= y %>) scale(<%= text_scale.round(4) %>)">
    <text class="fil3 fnt2" style="font-size:<%= (58.33 * fit).round(2) %>px"><%= e.(s['name']) %></text>
    <% unless eng.empty? %>
-   <text y="47.25" class="fil4 fnt3" style="font-size:<%= (45.83 * [1.0, name_room / natgrotesk_width(eng, 45.83)].min).round(2) %>px"><%= e.(eng) %></text>
+   <text y="47.25" class="en fnt3" style="font-size:<%= (45.83 * [1.0, name_room / natgrotesk_width(eng, 45.83)].min).round(2) %>px"><%= e.(eng) %></text>
    <% end %>
    <g transform="translate(<%= (natgrotesk_width(s['name'], 58.33) * fit + 18).round(2) %> -41.7)">
     <rect width="<%= width.round(2) %>" height="44.88" rx="3.87" ry="6.21" class="fil5 str13"/>
