@@ -727,8 +727,8 @@ RSpec.describe App do
       stub_route(7, [route_stop(80, 'Стрийський ринок', 49.8, %w[06:13]),
                      route_stop(81, 'Палац культури Гната Хоткевича', 49.85)])
       get "/#{STOP_CODE}/schedule"
-      x, w = last_response.body.match(/translate\(([\d.]+) -41\.7\)">\s*<rect width="([\d.]+)"/).captures.map(&:to_f)
-      expect(x + w).to be <= 3480 - 2869.92
+      x, label = last_response.body.match(/translate\(([\d.]+) 0\)" class="fil3">.*?<text x="([\d.]+)"[^>]*>min</m).captures.map(&:to_f)
+      expect(x + label + natgrotesk_width('min', 27)).to be <= 3480 - 2869.92 + 0.01
     end
 
     it 'splits the weekend into Saturday and Sunday when they run different timetables' do
@@ -771,6 +771,18 @@ RSpec.describe App do
       expect(last_response.body).not_to include('#0E4F95', '#0E4F96')
       expect(a_request(:get, "#{API_BASE}/stops/39/static")).not_to have_been_made
       expect(a_request(:get, "#{API_BASE}/stops/500/static")).not_to have_been_made
+    end
+
+    it 'runs a same-kind lane on through a stop where that route halts at a pole nearby' do
+      t06 = { 'route' => 'Т06', 'vehicle_type' => 'tram', 'color' => '#123456' }
+      stops = (0...3).map { |k| route_stop(80 + k, "Зупинка #{k}", 49.8 + 0.004 * k, k.zero? ? %w[06:13] : nil) }
+      stops[0]['transfers'] = stops[2]['transfers'] = [t06]
+      stub_route(7, stops)
+      stub_closest([{ 'code' => 34, 'distance_meters' => 52, 'routes' => %w[Т06] }])
+      stub_request(:get, "#{API_BASE}/stops/34/static").to_return(
+        status: 200, headers: { 'Content-Type' => 'application/json' }, body: { 'transfers' => [t06] }.to_json)
+      get "/#{STOP_CODE}/schedule"
+      expect(last_response.body).not_to include('<circle cx="2813.54"')
     end
 
     context 'for a bus' do

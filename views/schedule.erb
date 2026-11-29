@@ -48,9 +48,10 @@
   name_room = 3480 - 2869.92
   badge_label = ->(r) { %w[tram trolleybus].include?(r['vehicle_type']) ? r['route'].to_s.sub(/\A[ТтTt]0*/, '') : r['route'].to_s }
 
-  # Row 0 is this stop, at the head of the line; the rest are the stops ahead.
+  # Row 0 is this stop, at the head of the line; the rest are the stops ahead. A row's routes
+  # include those halting at poles nearby: a square's trams often each have their own pole.
   sheet_rows = [sheet[:here], *stops]
-  stop_rows = sheet_rows.map { |s| Array(s['transfers']) }
+  stop_rows = sheet_rows.map { |s| Array(s['transfers']) + Array(s['nearby']) }
   last = stop_rows.length - 1
   row_y = ->(i) { i.zero? ? 221.91 : (409.19 + pitch * (i - 1)).round(2) }
   line_x = 2813.54
@@ -93,7 +94,6 @@ viewBox="0 0 3508 2480.4"
     .str9 {stroke:#2B2A29;stroke-width:4.72;stroke-miterlimit:22.9256}
     .str11 {stroke:#9DA7B3;stroke-width:0.9;stroke-miterlimit:22.9256}
     .str12 {stroke:#9DA7B3;stroke-width:4.72;stroke-miterlimit:22.9256}
-    .str13 {stroke:#BDCCDB;stroke-width:0.9;stroke-miterlimit:22.9256}
     .fil0 {fill:#9DA7B3;fill-rule:nonzero}
     .fil2 {fill:#FEFEFE}
     .fil3 {fill:#2B2A29}
@@ -106,8 +106,6 @@ viewBox="0 0 3508 2480.4"
     .fnt5 {font-size:33.33px}
     .fnt6 {font-weight:300;font-size:75px;font-family:'Bookman Old Style'}
     .fnt7 {font-size:65.58px}
-    .fnt8 {font-size:37.5px}
-    .fnt9 {font-size:20.83px}
    ]]>
   </style>
  </defs>
@@ -188,8 +186,8 @@ viewBox="0 0 3508 2480.4"
   <% else %>
   <rect x="<%= (left - 14.76).round(2) %>" y="<%= (cy - 14.76).round(2) %>" width="<%= (line_x - left + 29.52).round(2) %>" height="29.52" rx="14.76" class="fil2 str9"/>
   <% end %>
-  <% groups = other_electric(route, transfers + Array(sheet_rows[i]['nearby']),
-                             lanes.select { |l| at_row.(l, i) }.map { |l| l[:route]['route'] }); next if groups.empty? %>
+  <% groups = other_electric(route, transfers,
+                      lanes.select { |l| at_row.(l, i) }.map { |l| l[:route]['route'] }); next if groups.empty? %>
   <g transform="translate(<%= (left - 14.76).round(2) %> <%= cy %>) scale(<%= text_scale.round(4) %>)">
    <line x1="-6" y1="0" x2="-24.4" y2="<%= drop %>" stroke="#9DA7B3" stroke-width="2.36" stroke-dasharray="2.36 2.36"/>
    <g transform="translate(0 <%= drop %>)">
@@ -217,23 +215,23 @@ viewBox="0 0 3508 2480.4"
      if s['gap'] %>
   <text x="2869.92" y="<%= y %>" class="fil4" style="font-size:<%= (75 * text_scale).round(2) %>px">…</text>
   <% next end
-     digits = s['minutes'].to_s.length
-     width = 73.23 + 16.54 * (digits - 1)
+     minutes = s['minutes'].to_s
+     number = natgrotesk_width(minutes, 51)
+     width = number + 6 + natgrotesk_width('min', 27)
      name = short_name(s['name'])
-     fit = [1.0, (name_room - 18 - width) / natgrotesk_width(name, 58.33)].min
-     offset = 34.3 + 17 * (digits - 1)
+     fit = [1.0, (name_room - 22 - width) / natgrotesk_width(name, 58.33)].min
      eng = short_name(eng_name_for(s['code'], nil)) %>
   <g transform="translate(2869.92 <%= y %>) scale(<%= text_scale.round(4) %>)">
-   <%# A shrunk name rises to keep its capitals centred where full-size ones are (cap ≈ 0.7 em), level with the marker and minutes badge. %>
+   <%# A shrunk name rises to keep its capitals centred where full-size ones are (cap ≈ 0.7 em), level with the marker and minutes. %>
    <text y="<%= (-0.35 * 58.33 * (1 - fit)).round(2) %>" class="fil3 fnt2" style="font-size:<%= (58.33 * fit).round(2) %>px"><%= e.(name) %></text>
    <% unless eng.empty? %>
    <text y="47.25" class="en fnt3" style="font-size:<%= (45.83 * [1.0, name_room / natgrotesk_width(eng, 45.83)].min).round(2) %>px"><%= e.(eng) %></text>
    <% end %>
-   <g transform="translate(<%= (natgrotesk_width(name, 58.33) * fit + 18).round(2) %> -41.7)">
-    <rect width="<%= width.round(2) %>" height="44.88" rx="3.87" ry="6.21" class="fil5 str13"/>
-    <text x="7.7" y="35.6" class="fil4 fnt8"><%= s['minutes'] %></text>
-    <text x="<%= offset.round(2) %>" y="19.5" class="fil4 fnt9">хв</text>
-    <text x="<%= offset.round(2) %>" y="35.6" class="fil4 fnt9">min</text>
+   <%# Minutes as the mockup has them: the number a little under the name's size, хв over min beside it. %>
+   <g transform="translate(<%= (natgrotesk_width(name, 58.33) * fit + 22).round(2) %> 0)" class="fil3">
+    <text style="font-size:51px"><%= minutes %></text>
+    <text x="<%= (number + 6).round(2) %>" y="-22" style="font-size:27px">хв</text>
+    <text x="<%= (number + 6).round(2) %>" style="font-size:27px">min</text>
    </g>
   </g>
   <% end %>
