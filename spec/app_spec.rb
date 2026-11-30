@@ -728,7 +728,7 @@ RSpec.describe App do
                      route_stop(81, 'Палац культури Гната Хоткевича', 49.85)])
       get "/#{STOP_CODE}/schedule"
       x, label = last_response.body.match(/translate\(([\d.]+) 0\)" class="fil3">.*?<text x="([\d.]+)"[^>]*>min</m).captures.map(&:to_f)
-      expect(x + label + natgrotesk_width('min', 27)).to be <= 3480 - 2869.92 + 0.01
+      expect(x + label + roadua_width('min', 27)).to be <= 3480 - 2869.92 + 0.01
     end
 
     it 'splits the weekend into Saturday and Sunday when they run different timetables' do

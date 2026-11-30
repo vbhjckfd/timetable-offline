@@ -14,7 +14,7 @@
               else route['route_normalized'].start_with?('n') ? 'ico-nightbus' : 'ico-bus'
               end
 
-  title_scale = [1.0, 2100 / natgrotesk_width(data['name'], 100)].min
+  title_scale = [1.0, 2100 / roadua_width(data['name'], 100)].min
   title_en = data['name_en'].to_s
   title_en = '' if title_en == data['name'].to_s
 
@@ -75,7 +75,7 @@
               %(<rect x="-29.5" y="-29.5" width="59" height="59" rx="10" fill="#{e.(r['color'])}"/>)
             end
     size = (label.length > 2 ? 32 : 42) * (r['vehicle_type'] == 'tram' ? 1 : 1.16)
-    %(#{shape}<text y="#{(0.345 * size).round(2)}" text-anchor="middle" fill="#{e.(r['text_color'] || '#FFFFFF')}" style="font-family:'MyriadPro-Semibold', 'NatGrotesk', sans-serif; font-size:#{size.round(2)}px">#{e.(label)}</text>)
+    %(#{shape}<text y="#{(0.345 * size).round(2)}" text-anchor="middle" fill="#{e.(r['text_color'] || '#FFFFFF')}" style="font-weight:700; font-size:#{size.round(2)}px">#{e.(label)}</text>)
   end
   # Pictograms drawn 5 mm tall: the icons fill 64 of their 68 px box.
   pictograms = { tram: ['ico-tram', 35.4], trol: ['ico-trolleybus-grey', 40.5] }
@@ -86,10 +86,10 @@ viewBox="0 0 3508 2480.4"
  <defs>
   <style type="text/css">
    <![CDATA[
-    <%= erb :fonts %>
-    @font-face { font-family: "NatGrotesk"; font-weight: normal; font-style: normal; src: url("data:font/otf;base64,<%= NATGROTESK_OTF %>") format("opentype"); }
-    text { font-family: 'NatGrotesk', 'Myriad Pro', sans-serif; }
-    .hour {font-family:'MyriadPro-Semibold', 'NatGrotesk', sans-serif; font-size:58.33px}
+    @font-face { font-family: "RoadUA"; font-weight: 400; font-style: normal; src: url("data:font/otf;base64,<%= ROADUA_REGULAR_OTF %>") format("opentype"); }
+    @font-face { font-family: "RoadUA"; font-weight: 700; font-style: normal; src: url("data:font/otf;base64,<%= ROADUA_BOLD_OTF %>") format("opentype"); }
+    text { font-family: 'RoadUA', sans-serif; }
+    .hour {font-weight:700; font-size:58.33px}
     .str0 {stroke:#9DA7B3;stroke-width:2.36;stroke-miterlimit:22.9256}
     .str1 {stroke:#9DA7B3;stroke-width:2.36;stroke-miterlimit:22.9256;stroke-dasharray:2.360000 7.090000}
     .str2 {stroke:#2B2A29;stroke-width:2.36;stroke-miterlimit:22.9256}
@@ -205,9 +205,9 @@ viewBox="0 0 3508 2480.4"
   </g>
   <% end %>
   <rect x="2851.46" y="172.51" width="535.57" height="139.01" rx="25.53" ry="23.62" class="fil5 str11"/>
-  <text x="2869.92" y="237.85" class="fil3 fnt2" style="font-size:<%= (58.33 * [1.0, 440 / natgrotesk_width(short_name(data['name']), 58.33)].min).round(2) %>px"><%= e.(short_name(data['name'])) %></text>
+  <text x="2869.92" y="237.85" class="fil3 fnt2" style="font-size:<%= (58.33 * [1.0, 440 / roadua_width(short_name(data['name']), 58.33)].min).round(2) %>px"><%= e.(short_name(data['name'])) %></text>
   <% unless title_en.empty? %>
-  <text x="2869.92" y="285.1" class="en fnt3" style="font-size:<%= (45.83 * [1.0, 440 / natgrotesk_width(short_name(title_en), 45.83)].min).round(2) %>px"><%= e.(short_name(title_en)) %></text>
+  <text x="2869.92" y="285.1" class="en fnt3" style="font-size:<%= (45.83 * [1.0, 440 / roadua_width(short_name(title_en), 45.83)].min).round(2) %>px"><%= e.(short_name(title_en)) %></text>
   <% end %>
 
   <polyline class="fil5 str12" points="3363.82,247.41 3347.16,264.07 3330.49,247.41"/>
@@ -218,19 +218,19 @@ viewBox="0 0 3508 2480.4"
   <text x="2869.92" y="<%= y %>" class="fil4" style="font-size:<%= (75 * text_scale).round(2) %>px">…</text>
   <% next end
      minutes = s['minutes'].to_s
-     number = natgrotesk_width(minutes, 51)
-     width = number + 6 + natgrotesk_width('min', 27)
+     number = roadua_width(minutes, 51)
+     width = number + 6 + roadua_width('min', 27)
      name = short_name(s['name'])
-     fit = [1.0, (name_room - 22 - width) / natgrotesk_width(name, 58.33)].min
+     fit = [1.0, (name_room - 22 - width) / roadua_width(name, 58.33)].min
      eng = short_name(eng_name_for(s['code'], nil)) %>
   <g transform="translate(2869.92 <%= y %>) scale(<%= text_scale.round(4) %>)">
    <%# A shrunk name rises to keep its capitals centred where full-size ones are (cap ≈ 0.7 em), level with the marker and minutes. %>
    <text y="<%= (-0.35 * 58.33 * (1 - fit)).round(2) %>" class="fil3 fnt2" style="font-size:<%= (58.33 * fit).round(2) %>px"><%= e.(name) %></text>
    <% unless eng.empty? %>
-   <text y="47.25" class="en fnt3" style="font-size:<%= (45.83 * [1.0, name_room / natgrotesk_width(eng, 45.83)].min).round(2) %>px"><%= e.(eng) %></text>
+   <text y="47.25" class="en fnt3" style="font-size:<%= (45.83 * [1.0, name_room / roadua_width(eng, 45.83)].min).round(2) %>px"><%= e.(eng) %></text>
    <% end %>
    <%# Minutes as the mockup has them: the number a little under the name's size, хв over min beside it. %>
-   <g transform="translate(<%= (natgrotesk_width(name, 58.33) * fit + 22).round(2) %> 0)" class="fil3">
+   <g transform="translate(<%= (roadua_width(name, 58.33) * fit + 22).round(2) %> 0)" class="fil3">
     <text style="font-size:51px"><%= minutes %></text>
     <text x="<%= (number + 6).round(2) %>" y="-22" style="font-size:27px">хв</text>
     <text x="<%= (number + 6).round(2) %>" style="font-size:27px">min</text>

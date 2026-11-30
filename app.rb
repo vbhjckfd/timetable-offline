@@ -4,6 +4,7 @@ require 'rqrcode'
 require 'base64'
 require 'erb'
 require 'cgi'
+require 'json'
 
 require_relative './eng_names.rb'
 
@@ -21,6 +22,18 @@ NATGROTESK_ADVANCES = NATGROTESK_SVG.scan(/<glyph unicode="([^"]*)" horiz-adv-x=
 
 def natgrotesk_width(text, size)
   text.to_s.each_char.sum { |c| NATGROTESK_ADVANCES.fetch(c, NATGROTESK_DEFAULT_ADVANCE) } * size / 1000.0
+end
+
+# The schedule sheet is set in RoadUA, embedded as Regular and Bold. Names are
+# measured with Regular's advances (per 1000 units of em), dumped from the OTF
+# with fontTools into RoadUA-Regular.json.
+ROADUA_DIR = File.join(__dir__, 'public/fonts/RoadUA')
+ROADUA_REGULAR_OTF = Base64.strict_encode64(File.binread(File.join(ROADUA_DIR, 'RoadUA-Regular.otf'))).freeze
+ROADUA_BOLD_OTF = Base64.strict_encode64(File.binread(File.join(ROADUA_DIR, 'RoadUA-Bold.otf'))).freeze
+ROADUA_ADVANCES = JSON.parse(File.read(File.join(ROADUA_DIR, 'RoadUA-Regular.json'))).freeze
+
+def roadua_width(text, size)
+  text.to_s.each_char.sum { |c| ROADUA_ADVANCES.fetch(c, 500) } * size / 1000.0
 end
 
 # The API is the source of truth for English names: it covers more stops than
