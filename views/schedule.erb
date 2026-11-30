@@ -61,22 +61,24 @@
   # A stop's marker spans the lanes stopping there; on its own line it is a circle on the line.
   pill_left = ->(i) { slots = lanes.each_index.select { |k| at_row.(lanes[k], i) }; slots.empty? ? line_x : lane_x.(slots.max) }
 
-  # A route badge centred on 0,0: trams in a diamond, trolleybuses in a square, buses as
-  # their round route sign (a square cannot fit "А03").
+  # A route badge centred on 0,0, 5 mm (59 px at 300 dpi) across: trams in a diamond,
+  # trolleybuses in a square, buses as their round route sign (a square cannot fit "А03").
   badge = lambda do |r|
     unless %w[tram trolleybus].include?(r['vehicle_type'])
-      next %(<image xlink:href="#{icon_href(normalize_route_name(r['route']))}" x="-27" y="-27" width="54" height="54"/>)
+      next %(<image xlink:href="#{icon_href(normalize_route_name(r['route']))}" x="-29.5" y="-29.5" width="59" height="59"/>)
     end
 
     label = badge_label.(r)
     shape = if r['vehicle_type'] == 'tram'
-              %(<rect x="-23.71" y="-23.71" width="47.42" height="47.42" rx="8.03" transform="rotate(45)" fill="#{e.(r['color'])}"/>)
+              %(<rect x="-23.16" y="-23.16" width="46.32" height="46.32" rx="7.84" transform="rotate(45)" fill="#{e.(r['color'])}"/>)
             else
-              %(<rect x="-25.38" y="-25.38" width="50.75" height="50.75" rx="8.6" fill="#{e.(r['color'])}"/>)
+              %(<rect x="-29.5" y="-29.5" width="59" height="59" rx="10" fill="#{e.(r['color'])}"/>)
             end
-    %(#{shape}<text y="14.5" text-anchor="middle" fill="#{e.(r['text_color'] || '#FFFFFF')}" style="font-family:'MyriadPro-Semibold', 'NatGrotesk', sans-serif; font-size:#{label.length > 2 ? 32 : 42}px">#{e.(label)}</text>)
+    size = (label.length > 2 ? 32 : 42) * (r['vehicle_type'] == 'tram' ? 1 : 1.16)
+    %(#{shape}<text y="#{(0.345 * size).round(2)}" text-anchor="middle" fill="#{e.(r['text_color'] || '#FFFFFF')}" style="font-family:'MyriadPro-Semibold', 'NatGrotesk', sans-serif; font-size:#{size.round(2)}px">#{e.(label)}</text>)
   end
-  pictograms = { tram: ['ico-tram', 38.5], trol: ['ico-trolleybus-grey', 44] }
+  # Pictograms drawn 5 mm tall: the icons fill 64 of their 68 px box.
+  pictograms = { tram: ['ico-tram', 35.4], trol: ['ico-trolleybus-grey', 40.5] }
 %>
 <svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="3508px" height="2480px" version="1.1" style="shape-rendering:geometricPrecision; text-rendering:geometricPrecision; image-rendering:optimizeQuality; fill-rule:evenodd; clip-rule:evenodd"
 viewBox="0 0 3508 2480.4"
@@ -192,12 +194,12 @@ viewBox="0 0 3508 2480.4"
    <line x1="-6" y1="0" x2="-24.4" y2="<%= drop %>" stroke="#9DA7B3" stroke-width="2.36" stroke-dasharray="2.36 2.36"/>
    <g transform="translate(0 <%= drop %>)">
    <% x = -26.2; groups.each do |type, ts| icon, w = pictograms[type] %>
-   <image xlink:href="<%= icon_href(icon) %>" x="<%= (x - w).round(2) %>" y="-38" width="<%= w %>" height="68" preserveAspectRatio="xMidYMax meet"/>
+   <image xlink:href="<%= icon_href(icon) %>" x="<%= (x - w).round(2) %>" y="-35.3" width="<%= w %>" height="62.7" preserveAspectRatio="xMidYMax meet"/>
    <%# Badges in two lanes, filled a column at a time; a column's lone badge sits centred. %>
    <% x -= w + 13.6; ts.first(6).each_slice(2) do |col| %>
-   <% col.each_with_index do |t, k| y = col.length == 1 ? 3.7 : 3.7 + 34 * (2 * k - 1) %>
-   <g transform="translate(<%= (x - 25.38).round(2) %> <%= y.round(2) %>)"><%= badge.(t) %></g>
-   <% end; x -= col.any? { |t| t['vehicle_type'] == 'tram' } ? 68.7 : 59.06; end; x -= 8 %>
+   <% col.each_with_index do |t, k| y = col.length == 1 ? 3.7 : 3.7 + 34.5 * (2 * k - 1) %>
+   <g transform="translate(<%= (x - 29.5).round(2) %> <%= y.round(2) %>)"><%= badge.(t) %></g>
+   <% end; x -= col.any? { |t| t['vehicle_type'] == 'tram' } ? 68.7 : 67.3; end; x -= 8 %>
    <% end %>
    </g>
   </g>
