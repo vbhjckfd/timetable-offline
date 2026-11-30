@@ -767,7 +767,7 @@ RSpec.describe App do
         body: { 'transfers' => [{ 'route' => 'Т25', 'vehicle_type' => 'trolleybus', 'color' => '#E85222' },
                                 { 'route' => 'А03', 'vehicle_type' => 'bus', 'color' => '#0E4F96' }] }.to_json)
       get "/#{STOP_CODE}/schedule"
-      expect(last_response.body).to include('stroke="#919191"', 'fill="#E85222"', icon('ico-trolleybus'))
+      expect(last_response.body).to include('stroke="#919191"', 'fill="#E85222"', icon('ico-trolleybus-grey'))
       expect(last_response.body).not_to include('#0E4F95', '#0E4F96')
       expect(a_request(:get, "#{API_BASE}/stops/39/static")).not_to have_been_made
       expect(a_request(:get, "#{API_BASE}/stops/500/static")).not_to have_been_made

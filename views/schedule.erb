@@ -10,7 +10,7 @@
 
   pictogram = case route['vehicle_type']
               when 'tram' then 'ico-tram'
-              when 'trolleybus' then 'ico-trolleybus'
+              when 'trolleybus' then 'ico-trolleybus-grey'
               else route['route_normalized'].start_with?('n') ? 'ico-nightbus' : 'ico-bus'
               end
 
@@ -74,9 +74,9 @@
             else
               %(<rect x="-25.38" y="-25.38" width="50.75" height="50.75" rx="8.6" fill="#{e.(r['color'])}"/>)
             end
-    %(#{shape}<text y="11.5" text-anchor="middle" fill="#{e.(r['text_color'] || '#FFFFFF')}" style="font-size:#{label.length > 2 ? 26 : 34}px">#{e.(label)}</text>)
+    %(#{shape}<text y="14.5" text-anchor="middle" fill="#{e.(r['text_color'] || '#FFFFFF')}" style="font-family:'MyriadPro-Semibold', 'NatGrotesk', sans-serif; font-size:#{label.length > 2 ? 32 : 42}px">#{e.(label)}</text>)
   end
-  pictograms = { tram: ['ico-tram', 38.5], trol: ['ico-trolleybus', 44] }
+  pictograms = { tram: ['ico-tram', 38.5], trol: ['ico-trolleybus-grey', 44] }
 %>
 <svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="3508px" height="2480px" version="1.1" style="shape-rendering:geometricPrecision; text-rendering:geometricPrecision; image-rendering:optimizeQuality; fill-rule:evenodd; clip-rule:evenodd"
 viewBox="0 0 3508 2480.4"
@@ -110,11 +110,11 @@ viewBox="0 0 3508 2480.4"
   </style>
  </defs>
  <g>
-  <image xlink:href="<%= icon_href(e.(route['route_normalized'])) %>" x="47" y="108" width="236" height="236"/>
-  <image xlink:href="<%= icon_href(pictogram) %>" x="440" y="100" width="140" height="210"/>
-  <text x="661.15" y="217.42" class="fil3" style="font-size:<%= (100 * title_scale).round(2) %>px"><%= e.(data['name']) %></text>
+  <image xlink:href="<%= icon_href(e.(route['route_normalized'])) %>" x="184" y="125" width="211" height="211"/>
+  <image xlink:href="<%= icon_href(pictogram) %>" x="435.4" y="125" width="125.3" height="188"/>
+  <text x="647" y="223.4" class="fil3" style="font-size:<%= (100 * title_scale).round(2) %>px"><%= e.(data['name']) %></text>
   <% unless title_en.empty? %>
-  <text x="661.15" y="302.25" class="en" style="font-size:<%= (75 * title_scale).round(2) %>px"><%= e.(title_en) %></text>
+  <text x="647" y="307.3" class="en" style="font-size:<%= (75 * title_scale).round(2) %>px"><%= e.(title_en) %></text>
   <% end %>
   <line class="fil5 str0" x1="140.71" y1="554.97" x2="2408.74" y2="554.97"/>
 
@@ -194,7 +194,7 @@ viewBox="0 0 3508 2480.4"
    <% x = -26.2; groups.each do |type, ts| icon, w = pictograms[type] %>
    <image xlink:href="<%= icon_href(icon) %>" x="<%= (x - w).round(2) %>" y="-38" width="<%= w %>" height="68" preserveAspectRatio="xMidYMax meet"/>
    <%# Badges in two lanes, filled a column at a time; a column's lone badge sits centred. %>
-   <% x -= w + 8.6; ts.first(6).each_slice(2) do |col| %>
+   <% x -= w + 13.6; ts.first(6).each_slice(2) do |col| %>
    <% col.each_with_index do |t, k| y = col.length == 1 ? 3.7 : 3.7 + 34 * (2 * k - 1) %>
    <g transform="translate(<%= (x - 25.38).round(2) %> <%= y.round(2) %>)"><%= badge.(t) %></g>
    <% end; x -= col.any? { |t| t['vehicle_type'] == 'tram' } ? 68.7 : 59.06; end; x -= 8 %>
