@@ -81,7 +81,7 @@ RSpec.describe App do
       end
     end
 
-    context 'layout-3: exactly two routes of one type' do
+    context 'layout-3: badge size by route count' do
       def badges(vehicle_type, routes)
         stub_stop(body: valid_body(transfers: routes.map do |route|
           { 'route' => route, 'vehicle_type' => vehicle_type, 'end_stop_code' => END_STOP_CODE }
@@ -98,8 +98,11 @@ RSpec.describe App do
         expect(badges('bus', %w[А08 А22])).to eq(big)
       end
 
-      it 'keeps one and three routes at the usual size' do
-        expect(badges('tram', %w[Т06])).to eq([[1548, 1002, 1122]])
+      it 'draws a single badge as big as a pair, in the first place' do
+        expect(badges('tram', %w[Т06])).to eq([[1548, 623, 1880]])
+      end
+
+      it 'keeps three routes at the usual size' do
         expect(badges('tram', %w[Т06 Т08 Т09])).to eq([[1548, 1002, 1122], [2988, 1002, 1122], [4427, 1002, 1122]])
       end
     end

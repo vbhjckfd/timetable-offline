@@ -42,8 +42,8 @@ viewBox="0 0 5906 4134.2"
   <% end %>
 
   <% routes = transfers.values.flatten %>
-  <%# Two badges grow into the third one's room, same margins and centre line. %>
-  <% xs, y, size = routes.length == 2 ? [[1548.26, 3669.37], 622.87, 1880] : [[1548.26, 2987.75, 4427.23], 1001.8, 1122.14] %>
+  <%# One or two badges grow into the third one's room, same margins and centre line. %>
+  <% xs, y, size = routes.length <= 2 ? [[1548.26, 3669.37], 622.87, 1880] : [[1548.26, 2987.75, 4427.23], 1001.8, 1122.14] %>
   <% routes.each_with_index do |r, index| %>
 
   <image xlink:href="<%= icon_href(r['route_normalized']) %>" x="<%= xs[index] %>" y="<%= y %>" width="<%= size %>" height="<%= size %>" />

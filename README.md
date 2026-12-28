@@ -90,7 +90,7 @@ There is no database and no build step. Fonts are base64-embedded into the SVG, 
 
 | Layout | When | Capacity |
 |---|---|---|
-| `layout-3` | one vehicle type, ≤3 routes | 3 badges in a row; exactly 2 are drawn bigger |
+| `layout-3` | one vehicle type, ≤3 routes | 3 badges in a row; 1 or 2 are drawn bigger |
 | `layout-8` | one or two types, ≤8 routes, ≤4 per type; or buses alone, ≤8 | 2 rows of 4 |
 | `layout-28` | everything else | 7 columns × 4 rows |
 
