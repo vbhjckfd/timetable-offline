@@ -91,7 +91,7 @@ There is no database and no build step. Fonts are base64-embedded into the SVG, 
 | Layout | When | Capacity |
 |---|---|---|
 | `layout-3` | one vehicle type, ≤3 routes | 3 badges in a row |
-| `layout-8` | one or two types, ≤8 routes, ≤4 per type | 2 rows of 4 |
+| `layout-8` | one or two types, ≤8 routes, ≤4 per type; or buses alone, ≤8 | 2 rows of 4 |
 | `layout-28` | everything else | 7 columns × 4 rows |
 
 Beyond `layout-28`'s grid the icons would collide with the QR block, so indexes are clamped rather than allowed to run off the canvas.

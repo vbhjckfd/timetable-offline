@@ -68,10 +68,11 @@ viewBox="0 0 5906 4134.2"
 
     <% transfers[:bus].each_with_index do |r, index| %>
 
+      <% bus_y = 1724.55 + index / 4 * 1228.45 %>
       <% if transfers[:tram] %>
-        <image xlink:href="<%= icon_href(r['route_normalized']) %>" x="<%= xs[index] %>" y="1724.55" width="1003.97" height="1003.97"/>
+        <image xlink:href="<%= icon_href(r['route_normalized']) %>" x="<%= xs[index % 4] %>" y="<%= bus_y %>" width="1003.97" height="1003.97"/>
       <% else %>
-        <image xlink:href="<%= icon_href(r['route_normalized']) %>" x="<%= xs[index] + 55.49 %>" y="1724.55" width="1003.97" height="1003.97"/>
+        <image xlink:href="<%= icon_href(r['route_normalized']) %>" x="<%= xs[index % 4] + 55.49 %>" y="<%= bus_y %>" width="1003.97" height="1003.97"/>
       <% end %>
 
 

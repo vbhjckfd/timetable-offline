@@ -98,6 +98,23 @@ RSpec.describe App do
       end
     end
 
+    context 'layout-8: 6 buses alone (stop 55)' do
+      before do
+        stub_stop(body: valid_body(transfers: %w[А20 А48 А56 А58 А59 А63].map do |route|
+          { 'route' => route, 'vehicle_type' => 'bus', 'end_stop_code' => END_STOP_CODE }
+        end))
+      end
+
+      it 'sets big badges in a row of 4 and a row of 2' do
+        get "/#{STOP_CODE}"
+        badges = last_response.body.scan(/<image [^>]*x="([\d.]+)" y="([\d.]+)" width="1003.97"/)
+        expect(badges.map { |x, y| [x.to_f.round, y.to_f.round] }).to eq([
+          [1213, 1725], [2335, 1725], [3458, 1725], [4580, 1725],
+          [1213, 2953], [2335, 2953],
+        ])
+      end
+    end
+
     context 'API "trolleybus" vehicle_type (real payload for stops 80/81)' do
       before do
         stub_stop(body: valid_body(transfers: [

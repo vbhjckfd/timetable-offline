@@ -100,6 +100,8 @@ def detect_layout(transfers)
     n = 3
   elsif ([1, 2].include?(routeTypesCount) && routesCount <= 8 && transfers.values.all? {|rs| rs.length <= 4 })
     n = 8
+  elsif (transfers.keys == [:bus] && routesCount <= 8)
+    n = 8 # buses alone wrap onto the second row
   else
     n = 28
   end
