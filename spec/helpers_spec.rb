@@ -13,8 +13,8 @@ RSpec.describe '#detect_layout' do
     expect(detect_layout(bus: %w[r1 r2 r3 r4])).to eq(8)
   end
 
-  it 'returns 8 for 5 to 8 buses alone, which wrap onto the second row' do
-    expect(detect_layout(bus: %w[r1 r2 r3 r4 r5])).to eq(8)
+  it 'returns 8 for 5 to 8 routes of one type, which wrap onto the second row' do
+    expect(detect_layout(tram: %w[r1 r2 r3 r4 r5])).to eq(8)
     expect(detect_layout(bus: %w[r1 r2 r3 r4 r5 r6 r7 r8])).to eq(8)
   end
 

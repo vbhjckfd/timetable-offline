@@ -90,9 +90,11 @@ There is no database and no build step. Fonts are base64-embedded into the SVG, 
 
 | Layout | When | Capacity |
 |---|---|---|
-| `layout-3` | one vehicle type, ≤3 routes | 3 badges in a row; 1 or 2 are drawn bigger |
-| `layout-8` | one or two types, ≤8 routes, ≤4 per type; or buses alone, ≤8 | 2 rows of 4 |
+| `layout-3` | one vehicle type, ≤3 routes | 3 badges in a row |
+| `layout-8` | one type, ≤8 routes; or two types, ≤4 per type | 2 rows of 4 |
 | `layout-28` | everything else | 7 columns × 4 rows |
+
+Badge sizes and positions follow the city's sign guide ("Керівництво з дизайну табличок", 2023): `sign_mm` turns its millimetres into drawing units. Trolleybus badges are smaller than bus and tram ones there.
 
 Beyond `layout-28`'s grid the icons would collide with the QR block, so indexes are clamped rather than allowed to run off the canvas.
 

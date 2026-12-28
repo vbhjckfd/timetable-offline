@@ -92,16 +92,21 @@ def short_name(name)
   SHORT_NAMES.fetch(name, name)
 end
 
+# The city's sign guide gives sizes in mm on a 500 mm wide plate, drawn 5906 px wide.
+def sign_mm(length)
+  length * 5906 / 500.0
+end
+
 def detect_layout(transfers)
   routeTypesCount = transfers.keys.length
   routesCount = transfers.values.flatten.length
 
   if (routeTypesCount == 1 && routesCount <= 3)
     n = 3
-  elsif ([1, 2].include?(routeTypesCount) && routesCount <= 8 && transfers.values.all? {|rs| rs.length <= 4 })
+  elsif (routeTypesCount == 1 && routesCount <= 8)
+    n = 8 # one type wraps onto the second row
+  elsif (routeTypesCount == 2 && transfers.values.all? {|rs| rs.length <= 4 })
     n = 8
-  elsif (transfers.keys == [:bus] && routesCount <= 8)
-    n = 8 # buses alone wrap onto the second row
   else
     n = 28
   end

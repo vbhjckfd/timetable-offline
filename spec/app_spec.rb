@@ -81,29 +81,46 @@ RSpec.describe App do
       end
     end
 
-    context 'layout-3: badge size by route count' do
-      def badges(vehicle_type, routes)
-        stub_stop(body: valid_body(transfers: routes.map do |route|
-          { 'route' => route, 'vehicle_type' => vehicle_type, 'end_stop_code' => END_STOP_CODE }
+    # Badge centres and sizes from the city's sign guide, in mm on the 500 mm wide plate.
+    context 'badge grid of the sign guide' do
+      def badges(routes)
+        stub_stop(body: valid_body(transfers: routes.flat_map do |vehicle_type, names|
+          names.map { |name| { 'route' => name, 'vehicle_type' => vehicle_type, 'end_stop_code' => END_STOP_CODE } }
         end))
         get "/#{STOP_CODE}"
-        last_response.body.scan(/<image [^>]*x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/)
-                     .map { |badge| badge.map { |n| n.to_f.round } }
+        last_response.body.scan(/<image [^>]*x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/).map do |badge|
+          x, y, size = badge.map { |n| n.to_f * 500 / 5906 }
+          [(x + size / 2).round, (y + size / 2).round, size.round]
+        end
       end
 
-      it 'fills the row with two bigger badges, whatever the type' do
-        big = [[1548, 623, 1880], [3669, 623, 1880]]
-        expect(badges('tram', %w[Т06 Т09])).to eq(big)
-        expect(badges('trolleybus', %w[Т30 Т32])).to eq(big)
-        expect(badges('bus', %w[А08 А22])).to eq(big)
+      it 'sets up to 3 routes in one row, trolleybuses smaller' do
+        expect(badges('bus' => %w[А40])).to eq([[179, 132, 110]])
+        expect(badges('tram' => %w[Т06 Т09])).to eq([[179, 132, 110], [301, 132, 110]])
+        expect(badges('bus' => %w[А40 А41 А42])).to eq([[179, 132, 110], [301, 132, 110], [423, 132, 110]])
+        expect(badges('trolleybus' => %w[Т24 Т25 Т27])).to eq([[179, 132, 95], [301, 132, 95], [423, 132, 95]])
       end
 
-      it 'draws a single badge as big as a pair, in the first place' do
-        expect(badges('tram', %w[Т06])).to eq([[1548, 623, 1880]])
+      it 'sets two types in a row each, electric transport first' do
+        expect(badges('bus' => %w[А40 А41], 'tram' => %w[Т01 Т04])).to eq([
+          [145, 78, 85], [240, 78, 85], [145, 188, 85], [240, 188, 85],
+        ])
+        expect(badges('bus' => %w[А40], 'trolleybus' => %w[Т24 Т27])).to eq([
+          [145, 78, 73], [240, 78, 73], [145, 188, 85],
+        ])
       end
 
-      it 'keeps three routes at the usual size' do
-        expect(badges('tram', %w[Т06 Т08 Т09])).to eq([[1548, 1002, 1122], [2988, 1002, 1122], [4427, 1002, 1122]])
+      it 'wraps 4 to 8 routes of one type onto the second row' do
+        wrapped = [[145, 78], [240, 78], [335, 78], [430, 78], [145, 188], [240, 188]]
+        expect(badges('bus' => %w[А20 А48 А56 А58 А59 А63])).to eq(wrapped.map { |x, y| [x, y, 85] })
+        expect(badges('trolleybus' => %w[Т22 Т23 Т24 Т25 Т27 Т30])).to eq(wrapped.map { |x, y| [x, y, 73] })
+      end
+
+      it 'draws trolleybuses smaller than buses on the 28 grid' do
+        drawn = badges('trolleybus' => %w[Т24 Т27], 'bus' => %w[А40 А41 А42 А43 А44])
+        # The first image is the vehicle pictogram.
+        expect(drawn[1..2]).to eq([[105, 45, 44], [163, 45, 44]])
+        expect(drawn[3]).to eq([105, 105, 50])
       end
     end
 
@@ -121,23 +138,6 @@ RSpec.describe App do
         get "/#{STOP_CODE}"
         expect(last_response.status).to eq(200)
         expect(last_response.body).to include('<svg')
-      end
-    end
-
-    context 'layout-8: 6 buses alone (stop 55)' do
-      before do
-        stub_stop(body: valid_body(transfers: %w[А20 А48 А56 А58 А59 А63].map do |route|
-          { 'route' => route, 'vehicle_type' => 'bus', 'end_stop_code' => END_STOP_CODE }
-        end))
-      end
-
-      it 'sets big badges in a row of 4 and a row of 2' do
-        get "/#{STOP_CODE}"
-        badges = last_response.body.scan(/<image [^>]*x="([\d.]+)" y="([\d.]+)" width="1003.97"/)
-        expect(badges.map { |x, y| [x.to_f.round, y.to_f.round] }).to eq([
-          [1213, 1725], [2335, 1725], [3458, 1725], [4580, 1725],
-          [1213, 2953], [2335, 2953],
-        ])
       end
     end
 
@@ -200,7 +200,7 @@ RSpec.describe App do
         expect(last_response.body.scan('<image xlink:href="data:image/svg+xml').length).to eq(22)
       end
 
-      it 'places the 22nd route on a 4th row clear of the QR block at y 3172' do
+      it 'places the 22nd route on a 4th row clear of the QR block at x 4843' do
         get "/#{STOP_CODE}"
         # 4th row top = 3378.22 - 295.28, rendered as a float.
         expect(last_response.body).to match(/y="3082\.9\d*"/)
@@ -699,6 +699,20 @@ RSpec.describe App do
     it 'embeds an SVG QR code in the layout' do
       get "/#{STOP_CODE}"
       expect(last_response.body).to include('lad.lviv.ua')
+    end
+
+    # The sign guide: link 140 mm from the left on a line 20 mm above the plate's
+    # bottom edge, a 70 mm QR code on the same line, 20 mm from the right.
+    it 'sets the site link and the QR code where the sign guide has them' do
+      get "/#{STOP_CODE}"
+      mm = ->(px) { (px.to_f * 500 / 5906).round }
+      link = last_response.body.match(/<g class="footer">\s*<text x="([\d.]+)" y="([\d.]+)"/)
+      expect(link.captures.map(&mm)).to eq([140, 330])
+
+      x, y, scale, side = last_response.body.match(
+        /<g class="qrcode" transform="translate\(([\d.]+), ([\d.]+)\) scale\(([\d.]+)\)">\s*<svg [^>]*?width="(\d+)"/
+      ).captures
+      expect([mm.(x), mm.(y), mm.(scale.to_f * side.to_f)]).to eq([410, 260, 70])
     end
   end
 

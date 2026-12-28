@@ -75,8 +75,9 @@
         <image xlink:href="<%= icon_href('ico-trolleybus') %>\" x="287.8000183105469" y="236.26" width="428.4" height="631.51"/>
       <% end %>
 
+      <% size = transfers[:tram] ? 590.53 : sign_mm(44) %>
       <% let_transport.each_with_index do |r, index| %>
-          <image xlink:href="<%= icon_href(r['route_normalized']) %>" x="<%= xs[[index, xs.length - 1].min] - 295.28 %>" y="<%= 531.54 - 295.28 %>" width="590.53" height="590.53"/>
+          <image xlink:href="<%= icon_href(r['route_normalized']) %>" x="<%= xs[[index, xs.length - 1].min] - size / 2 %>" y="<%= 531.54 - size / 2 %>" width="<%= size %>" height="<%= size %>"/>
       <% end %>
     </g>
   <% end %>
@@ -86,7 +87,7 @@
       <path id="bus-icon" class="fil1" d="M676.63 1000.29l-349.24 0c-21.85,0 -39.59,17.72 -39.59,39.6l0 349.19c0,21.88 17.74,39.64 39.59,39.64l12.25 0 0 15.23c0,20.01 16.22,36.28 36.29,36.28l4.24 0c20.02,0 36.27,-16.27 36.27,-36.28l0 -15.23 174.62 0 0 15.23c0,20.01 16.25,36.28 36.32,36.28l4.23 0c20.05,0 36.3,-16.27 36.3,-36.28l0 -15.23 8.72 0c21.85,0 39.59,-17.76 39.59,-39.64l0 -349.19c0.01,-21.88 -17.74,-39.6 -39.59,-39.6zm-311.43 384.19c-15.4,0 -27.91,-12.54 -27.91,-27.94 0,-15.44 12.51,-27.93 27.91,-27.93 15.46,0 27.98,12.49 27.98,27.93 0,15.4 -12.52,27.94 -27.98,27.94zm272.99 0c-15.42,0 -27.93,-12.54 -27.93,-27.94 0,-15.44 12.51,-27.93 27.93,-27.93 15.47,0 27.96,12.49 27.96,27.93 0,15.4 -12.5,27.94 -27.96,27.94zm27.96 -83.81l-328.3 0 0 -251.49 328.3 0 0 251.49z"/>
 
       <%# A 4th row fits: with >21 routes it holds at most 4 icons (columns 0-3), %>
-      <%# which stay clear of the QR block that starts at x 4928, y 3172.        %>
+      <%# which stay clear of the QR block that starts at x 4843, y 3071.        %>
       <% bus_y = [1240.24, 1948.96, 2663.59, 3378.22] %>
       <% transfers[:bus].each_with_index do |r, index| %>
           <%# Clamped so a future 29th route overlaps instead of raising on nil. %>
