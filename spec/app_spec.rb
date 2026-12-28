@@ -81,6 +81,29 @@ RSpec.describe App do
       end
     end
 
+    context 'layout-3: exactly two routes of one type' do
+      def badges(vehicle_type, routes)
+        stub_stop(body: valid_body(transfers: routes.map do |route|
+          { 'route' => route, 'vehicle_type' => vehicle_type, 'end_stop_code' => END_STOP_CODE }
+        end))
+        get "/#{STOP_CODE}"
+        last_response.body.scan(/<image [^>]*x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/)
+                     .map { |badge| badge.map { |n| n.to_f.round } }
+      end
+
+      it 'fills the row with two bigger badges, whatever the type' do
+        big = [[1548, 623, 1880], [3669, 623, 1880]]
+        expect(badges('tram', %w[Т06 Т09])).to eq(big)
+        expect(badges('trolleybus', %w[Т30 Т32])).to eq(big)
+        expect(badges('bus', %w[А08 А22])).to eq(big)
+      end
+
+      it 'keeps one and three routes at the usual size' do
+        expect(badges('tram', %w[Т06])).to eq([[1548, 1002, 1122]])
+        expect(badges('tram', %w[Т06 Т08 Т09])).to eq([[1548, 1002, 1122], [2988, 1002, 1122], [4427, 1002, 1122]])
+      end
+    end
+
     context 'layout-8: two types within capacity' do
       before do
         stub_stop(body: valid_body(transfers: [
