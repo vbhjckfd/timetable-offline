@@ -575,7 +575,8 @@ end
 LINE_TRANSFER_METRES = 150
 
 def line_transfers(poles, all_stops, own)
-  near = all_stops.select { |s| poles.any? { |p| metres_between(p['loc'], s['location']) <= LINE_TRANSFER_METRES } }
+  places = poles.filter_map { |p| p['loc'] }
+  near = all_stops.select { |s| s['location'] && places.any? { |at| metres_between(at, s['location']) <= LINE_TRANSFER_METRES } }
   names = near.flat_map { |s| Array(s['routes']) }.grep(/\A[ТT]/) +
           poles.flat_map { |p| Array(p['transfers']) }.select { |t| ELECTRIC_TYPES.include?(t['vehicle_type']) }.map { |t| t['route'] }
   (names.map { |n| normalize_route_name(n) }.uniq - [own]).sort_by { |n| [n[/\d+/].to_i, n] }

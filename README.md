@@ -69,7 +69,7 @@ A 1000 × 260 mm plate with every stop of a route (`/route/T30`, `/route/А46`),
 
 ### `?only=` / `?add=` / `?remove=` — fixing up the route list
 
-Upstream data lags reality, so both routes take three optional comma-separated params:
+Upstream data lags reality, so the sticker and the schema take three optional comma-separated params:
 
 ```
 /80?add=A46,T02&remove=T03,A47

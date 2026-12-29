@@ -130,7 +130,7 @@
   <% columns.each_with_index do |c, i| x = r2.(xs[i]); y = ys[i] %>
   <% if ends.include?(i) %>
   <path d="M<%= r2.(xs[i] - 8) %> <%= y %>l8 -8l8 8l-8 8z" fill="#111"/>
-  <% elsif c[:way] == :both && c[:transfers].length >= 3 %>
+  <% elsif c[:transfers].length >= 3 %>
   <circle cx="<%= x %>" cy="<%= y %>" r="6.2" fill="#fff" stroke="#111" stroke-width="1.8"/>
   <% else half = c[:way] != :both && !c[:split] %>
   <%# On the single line a one-way stop cuts only the half its way runs on. %>

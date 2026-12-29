@@ -989,6 +989,21 @@ RSpec.describe App do
       expect(last_response.body.scan(icon('t30')).length).to eq(1)
     end
 
+    it 'circles a stop with three or more transfers, even one served one way only' do
+      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => %w[Т01 Т02 Т09] })
+      stub_line(there, [there[2], there[0]])
+      get '/route/T30'
+      expect(last_response.body.scan('<circle').length).to eq(1)
+    end
+
+    it 'still draws when the API has a stop without a location' do
+      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => nil, 'routes' => ['Т02'] })
+      there[1]['loc'] = nil
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.status).to eq(200)
+    end
+
     it 'names the train station near a stop' do
       there[1]['rail_station'] = { 'name' => 'Коновальця', 'distance' => 255 }
       stub_line(there, there.reverse)
