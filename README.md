@@ -65,7 +65,9 @@ A 4000 × 300 mm strip (`?length=4` for a 3000 mm plate, for 4 m shelters), draw
   <img src="docs/route-t30.png" alt="Trolleybus 30 as a line diagram with stops and transfers" width="900">
 </p>
 
-A 710 × 230 mm plate with every stop of a route (`/route/T30`, `/route/А46`), in the size and style of the inner side of the [city's tram plates](https://transport.lviv.ua/tablychky/), designed by Єгор Каліберда. `?length=` makes it longer, up to 3000 mm; bus routes with 40 and more stops need it to stay readable.
+A 710 × 230 mm plate with every stop of a route (`/route/T30`, `/route/А46`), in the size and style of the inner side of the [city's tram plates](https://transport.lviv.ua/tablychky/), designed by Єгор Каліберда. A line of more than 25 stops gets a longer plate, 24 mm for each stop (А47, 59 stops: 1510 mm); `?length=` sets the length in mm instead, from 710 to 3000.
+
+`?stops=key` keeps a long line on 710 mm: its two ends and the stops where most routes meet, 18 in all and never two neighbours, with a note that these are key stops only (`key_columns`). A line of 18 stops or fewer is drawn whole.
 
 Both directions share one line; a stop only one of them makes carries an arrow. Trams or trolleybuses running alongside are thin lanes under the line, the route's own kind only, or both kinds under a bus (`line_lanes`). Transfers of the other kind, those that only cross a bus route or are met only at the terminus, and the suburban train station the API links to a stop stand below it. Transfers are looked up at poles within 150 m; buses are never shown. 404 for a route the API does not know.
 

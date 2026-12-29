@@ -584,6 +584,21 @@ def line_transfers(poles, all_stops, running, own)
   names.filter_map { |n| running[n] }.sort_by { |r| [ELECTRIC.index(r[:type]), r[:name][/\d+/].to_i] }
 end
 
+# A long line's key stops, for a plate that leaves the rest out: both ends, then the stops where
+# most routes meet, ones both ways make first, never two next to each other on the full line.
+KEY_STOPS = 18
+
+def key_columns(columns)
+  return columns if columns.length <= KEY_STOPS
+
+  last = columns.length - 1
+  ranked = (1...last).sort_by { |i| [-columns[i][:routes], columns[i][:way] == :both ? 0 : 1, i] }
+  kept = ranked.each_with_object([0, last]) do |i, picks|
+    picks << i if picks.length < KEY_STOPS && picks.none? { |k| (k - i).abs < 2 }
+  end
+  columns.values_at(*kept.sort)
+end
+
 # The routes running alongside a line, each unbroken run of shared stops a lane in a slot below
 # it: the line's own kind for a tram or trolleybus, both of those for a bus, where one that only
 # crosses is no lane. Nor is one met only at the terminus. The longest take the slots nearest
@@ -810,7 +825,11 @@ class App < Sinatra::Base
 
   # The line diagram for inside the vehicle, in the style of the city's tram plates: every stop
   # of a route, both ways on one line, with the trams, trolleybuses and trains to change to.
-  # ?length= is the plate's length in mm.
+  # ?length= is the plate's length in mm; without it a line of many stops gets a longer plate, so
+  # that names do not crowd. ?stops=key keeps only the key stops of a long line.
+  LINE_PITCH = 24
+  LINE_MARGINS = 118 # 36 mm before the first stop, 82 after the last for the route's badge
+
   get '/route/:name' do
     route = load_route(params['name'])
     columns = line_columns(Array(route['stops']))
@@ -823,6 +842,7 @@ class App < Sinatra::Base
       parse_api_json(response)
     end
     english = all_stops.to_h { |s| [s['code'], s['eng_name']] }
+    serving = all_stops.to_h { |s| [s['code'], Array(s['routes'])] }
     # Trolleybuses are "Тр30" among routes and "Т30" at stops.
     badge = ->(name) { normalize_route_name(name.to_s.sub(/\AТр/, 'Т')) }
     own = badge.(route['route_short_name'])
@@ -833,8 +853,12 @@ class App < Sinatra::Base
       c[:name_en] = c[:poles].map { |p| eng_name_for(p['code'], english[p['code']]) }.find { |n| !n.empty? }.to_s
       c[:transfers] = line_transfers(c[:poles], all_stops, running, own)
       c[:rail] = c[:poles].filter_map { |p| p.dig('rail_station', 'name') }.first
+      c[:routes] = (c[:poles].flat_map { |p| serving[p['code']] || [] }.map { |n| normalize_route_name(n) } | c[:transfers].map { |r| r[:name] }).length
     end
     type = vehicle_type_of('vehicle_type' => route['type'])
+    shown = params['stops'] == 'key' ? key_columns(columns) : columns
+    length = params['length'].to_i
+    length = LINE_MARGINS + LINE_PITCH * (shown.length - 1) unless length.positive?
     cache_at_edge
 
     erb :line,
@@ -842,9 +866,10 @@ class App < Sinatra::Base
       color: route['color'] || '#0E4F95',
       type: type,
       badge: own,
-      columns: columns,
-      lanes: line_lanes(columns, type),
-      length: params['length'].to_i.clamp(710, 3000),
+      columns: shown,
+      lanes: line_lanes(shown, type),
+      partial: shown.length < columns.length,
+      length: length.clamp(710, 3000),
       qrcode: qr_svg('')
     },
     content_type: 'image/svg+xml'

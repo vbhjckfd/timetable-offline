@@ -13,9 +13,8 @@
   slant = Math.sqrt(0.5)
 
   # Names shrink on a crowded line, and each further if it would leave the plate.
-  # The last stop leaves 82 mm for the route's badge.
-  spare = (length - 82 - left) / last
-  size = [12, 0.47 * spare].min
+  spare = (length - App::LINE_MARGINS) / last.to_f
+  size = [12, 0.4 * spare].min
   labels = columns.map do |c|
     name = short_name(c[:name])
     name_en = short_name(c[:name_en])
@@ -28,7 +27,8 @@
 
   lane_y = ->(lane) { line_y + 7.2 + 6 * lane[:slot] }
   half = [5.1, pitch * 0.3].min
-  overhang = [10, pitch * 0.3].min
+  # A lane's tail past its end stop stays short of the next capsule.
+  overhang = half + [12, (pitch - 2 * half) * 0.65].min
   passing = ->(i) { lanes.select { |l| i.between?(*l[:stops].minmax) } }
 
   # A lane's badge sits on it between two stops, near its middle but clear of other badges;
@@ -87,6 +87,10 @@
   </defs>
   <rect width="<%= length %>" height="<%= height %>" fill="#fff"/>
 
+  <% if partial %>
+  <text x="10" y="16" font-size="7">Основні зупинки</text>
+  <text x="10" y="24" font-size="6" class="en">Key stops only</text>
+  <% end %>
   <line x1="<%= r2.(xs[0]) %>" y1="<%= line_y %>" x2="<%= r2.(xs[last]) %>" y2="<%= line_y %>" stroke="<%= line_color %>" stroke-width="5.6"/>
   <% lanes.each do |lane| first, final = lane[:stops].minmax %>
   <line class="lane" x1="<%= r2.(xs[first] - (first.zero? ? 0 : overhang)) %>" y1="<%= lane_y.(lane) %>" x2="<%= r2.(xs[final] + (final == last ? 0 : overhang)) %>" y2="<%= lane_y.(lane) %>" stroke="<%= e.(lane[:route][:color]) %>" stroke-width="2.8"/>
