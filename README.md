@@ -59,9 +59,17 @@ A4 landscape sheet (3508×2480) for one route at its terminal stop: hours by min
 
 A 4000 × 300 mm strip (`?length=4` for a 3000 mm plate, for 4 m shelters), drawn on the city's CorelDRAW template "Топер2": stop code, QR and site link to arrivals (in place of the template's SMS lines, as on the plates already up), and the Ukrainian and English names either side of the divider bar. The template is 3000 mm; the 4000 mm plate moves the names half the extra length right. Text is set in NatGrotesk. Its source is `public/fonts/NatGrotesk/NatGrotesk-Regular.svg`, an SVG font (Corel's export, plus the space glyph it lacked), which Chrome and Firefox do not render; `tools/natgrotesk_otf.py` turns it into `NatGrotesk-Regular.otf`, which the panel embeds, so browsers and wkhtmltopdf draw the same face. Rerun the script if the SVG font changes. The SVG font's glyph advances also measure the names, so long ones shrink to fit, both at the same size, and a stop with no English name gets its name centred on the bar without it.
 
+### `GET /route/:name` — the line diagram inside the vehicle
+
+<p align="center">
+  <img src="docs/route-t30.png" alt="Trolleybus 30 as a line diagram with stops and transfers" width="900">
+</p>
+
+A 1000 × 260 mm plate with every stop of a route (`/route/T30`, `/route/А46`), both directions on one line. `?length=` makes it longer, up to 3000 mm, for bus routes with 40 and more stops. The line splits in two where the directions use different stops, traffic keeping right; a stop only one direction makes carries an arrow and half a tick. Under each stop are the trams and trolleybuses at poles within 150 m (never buses), and the suburban train station the API links to it. A white circle marks three or more of those routes. 404 for a route the API does not know.
+
 ### `?only=` / `?add=` / `?remove=` — fixing up the route list
 
-Upstream data lags reality, so both routes take three optional comma-separated params:
+Upstream data lags reality, so the sticker and the schema take three optional comma-separated params:
 
 ```
 /80?add=A46,T02&remove=T03,A47
@@ -94,7 +102,7 @@ There is no database and no build step. Fonts are base64-embedded into the SVG, 
 | `layout-8` | one type, ≤8 routes; or two types, ≤4 per type | 2 rows of 4 |
 | `layout-28` | everything else | 7 columns × 4 rows |
 
-Badge sizes and positions follow the city's sign guide ("Керівництво з дизайну табличок", 2023): `sign_mm` turns its millimetres into drawing units. Trolleybus badges are smaller than bus and tram ones there.
+Badge sizes and positions follow the city's sign guide ("Керівництво з дизайну табличок", 2023): `sign_mm` turns its millimetres into drawing units. Trolleybus badges are smaller than bus and tram ones there. The stop name goes in the top left corner without its village; one too long for the line is printed short (`SHORT_NAMES`) or shrunk, and `layout-8` and `layout-28` sit lower than the guide to clear it.
 
 Beyond `layout-28`'s grid the icons would collide with the QR block, so indexes are clamped rather than allowed to run off the canvas.
 
@@ -142,9 +150,10 @@ gcloud run services update-traffic timetable-offline --project timetable-252615 
 
 | Path | What's in it |
 |---|---|
-| `app.rb` | The whole application — two routes, layout picking, route-name normalisation |
+| `app.rb` | The whole application — the five drawings' routes, layout picking, route-name normalisation |
 | `views/layout-{3,8,28}.erb` | Sticker templates, one per density |
 | `views/scheme.erb` | The full network map |
+| `views/line.erb` | The in-vehicle line diagram |
 | `views/{header,footer,fonts}.erb` | Shared partials, including the base64 font blobs |
 | `public/icons/` | 148 hand-made SVGs — 141 route badges (`t25.svg`, `47a.svg`, …) plus the vehicle glyphs |
 | `eng_names.rb` | Fallback English stop names, for the handful the API has no translation for |

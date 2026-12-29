@@ -258,6 +258,44 @@ RSpec.describe App do
         expect(last_response.body).to include('Центр')
       end
     end
+
+    context 'stop name in the top left corner' do
+      # The printed name and its size in mm on the 500 mm wide plate.
+      def printed_name(name)
+        stub_stop(body: valid_body(name: name))
+        get "/#{STOP_CODE}"
+        size, text = last_response.body.match(%r{<g class="header">\s*<text [^>]*font-size="([\d.]+)"[^>]*>([^<]*)</text>}).captures
+        [text, (size.to_f * 500 / 5906).round(1)]
+      end
+
+      it 'prints the name' do
+        expect(printed_name('Площа Ринок')).to eq(['Площа Ринок', 28.0])
+      end
+
+      it 'cuts the village off' do
+        expect(printed_name('Сороки-Львівські, Озеро')).to eq(['Озеро', 28.0])
+        expect(printed_name('Малі Підліски, Школа')).to eq(['Школа', 28.0])
+        expect(printed_name('Зарудці, Біля Озимка')).to eq(['Біля Озимка', 28.0])
+        expect(printed_name('Збиранка, Цех')).to eq(['Цех', 28.0])
+        expect(printed_name('Ситихів, Народний дім')).to eq(['Народний дім', 28.0])
+        expect(printed_name('Великий Дорошів, поворот на Зашків')).to eq(['Поворот на Зашків', 28.0])
+      end
+
+      it 'keeps a comma that does not follow a village' do
+        expect(printed_name('Віри, Надії, Любові')).to eq(['Віри, Надії, Любові', 28.0])
+      end
+
+      it 'uses the short name only when the full one does not fit' do
+        expect(printed_name('Лікувально-діагностичний центр "Виговського"')).to eq(['ЛДЦ &quot;Виговського&quot;', 28.0])
+        expect(printed_name('Католицький університет')).to eq(['Католицький університет', 28.0])
+      end
+
+      it 'shrinks a long name that has no short one' do
+        text, size = printed_name('Дуже довга назва зупинки, якої ще немає в місті')
+        expect(text).to eq('Дуже довга назва зупинки, якої ще немає в місті')
+        expect(size).to be_between(15, 25)
+      end
+    end
   end
 
   # ── ?add / ?remove ──────────────────────────────────────────────────────────
@@ -898,6 +936,127 @@ RSpec.describe App do
       stub_route(7, [route_stop(79, 'Перша', 49.79, %w[06:13]), route_stop(80, 'Стрийський ринок', 49.8)])
       get "/#{STOP_CODE}/schedule"
       expect(last_response.status).to eq(404)
+    end
+  end
+
+  # ── GET /route/:name ────────────────────────────────────────────────────────
+
+  describe 'GET /route/:name' do
+    def line_stop(code, name, lat, **extra)
+      { 'code' => code, 'name' => name, 'loc' => [lat, 24.0], 'transfers' => [], 'rail_station' => nil }
+        .merge(extra.transform_keys(&:to_s))
+    end
+
+    def stub_line(out, back, status: 200, **extra)
+      body = { 'route_short_name' => 'Тр30', 'type' => 'trolleybus', 'color' => '#EF88AA', 'text_color' => '#000000', 'stops' => [out, back] }
+      stub_request(:get, "#{API_BASE}/routes/static/T30")
+        .to_return(status: status, body: body.merge(extra.transform_keys(&:to_s)).to_json)
+    end
+
+    def stub_all_stops(*stops)
+      stub_request(:get, "#{API_BASE}/stops.json").to_return(status: 200, body: stops.to_json)
+    end
+
+    let(:there) { [line_stop(9001, 'Початок', 49.80), line_stop(9002, 'Середина', 49.81), line_stop(9003, 'Кінець', 49.82)] }
+
+    before { stub_all_stops({ 'code' => 9002, 'eng_name' => 'Middle', 'location' => [49.81, 24.0], 'routes' => ['Т30'] }) }
+
+    it 'draws the route badge, both ends and every stop in both languages' do
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.status).to eq(200)
+      expect(last_response.content_type).to include('image/svg+xml')
+      expect(last_response.headers['Cache-Tag']).to eq('short,svg')
+      expect(last_response.body).to include(icon('t30'), 'Тролейбус', 'Початок – Кінець', '>Середина<', '>Middle<')
+    end
+
+    it 'is 1000 mm long, or as long as ?length= asks within reason' do
+      stub_line(there, there.reverse)
+      { '' => 1000, '?length=1500' => 1500, '?length=junk' => 1000, '?length=99999' => 3000 }.each do |query, mm|
+        get "/route/T30#{query}"
+        expect(last_response.body).to include(%(width="#{mm}mm" height="260mm" viewBox="0 0 #{mm} 260"))
+      end
+    end
+
+    it 'shows trams and trolleybuses at poles within 150 m, never buses or the route itself' do
+      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => [49.811, 24.0], 'routes' => %w[Т02 А46 Т30] },
+                     { 'code' => 2, 'eng_name' => '', 'location' => [49.813, 24.0], 'routes' => ['Т09'] })
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body).to include(icon('t2'))
+      expect(last_response.body).not_to include(icon('t9'))
+      expect(last_response.body).not_to include(icon('46'))
+      expect(last_response.body.scan(icon('t30')).length).to eq(1)
+    end
+
+    it 'circles a stop with three or more transfers, even one served one way only' do
+      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => %w[Т01 Т02 Т09] })
+      stub_line(there, [there[2], there[0]])
+      get '/route/T30'
+      expect(last_response.body.scan('<circle').length).to eq(1)
+    end
+
+    it 'still draws when the API has a stop without a location' do
+      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => nil, 'routes' => ['Т02'] })
+      there[1]['loc'] = nil
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.status).to eq(200)
+    end
+
+    it 'names the train station near a stop' do
+      there[1]['rail_station'] = { 'name' => 'Коновальця', 'distance' => 255 }
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body).to include('>Коновальця</text>')
+    end
+
+    it 'splits the line only where the two ways use different stops' do
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body.scan('<polyline').length).to eq(1)
+
+      stub_line(there, [there[2], line_stop(9004, 'Інша', 49.81), there[0]])
+      get '/route/T30'
+      expect(last_response.body.scan('<polyline').length).to eq(4)
+      expect(last_response.body).to include('>Середина<', '>Інша<')
+    end
+
+    it 'draws a route whose ways start at different stops, and one with no way back' do
+      stub_line(there, [there[2], there[1], line_stop(9004, 'Інша', 49.80)])
+      get '/route/T30'
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to include('Початок – Кінець', '>Інша<')
+
+      stub_line(there, [])
+      get '/route/T30'
+      expect(last_response.status).to eq(200)
+    end
+
+    it 'escapes what the API sends' do
+      there[1]['name'] = 'A & <b>'
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body).to include('A &amp; &lt;b&gt;')
+    end
+
+    it 'returns an uncached 404 for an unknown route and one without stops' do
+      stub_line([], [], status: 404)
+      get '/route/T30'
+      expect(last_response.status).to eq(404)
+      expect(last_response.headers['Cache-Control']).to include('no-store')
+
+      stub_line([], [])
+      get '/route/T30'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'returns 503 rather than cache a plate without the stop list' do
+      stub_line(there, there.reverse)
+      stub_request(:get, "#{API_BASE}/stops.json").to_return(status: 500)
+      get '/route/T30'
+      expect(last_response.status).to eq(503)
+      expect(last_response.headers['Cache-Control']).to include('no-store')
     end
   end
 end

@@ -1,3 +1,4 @@
-<g class="header" transform="translate(300, 400)">
-    <!-- <text class="fnt0"><%= data['name'] %></text> -->
+<% name = sign_name(data['name']) %>
+<g class="header">
+  <text x="<%= sign_mm(26.5) %>" y="<%= sign_mm(26) %>" font-size="<%= name[:size] %>" class="fnt0"><%= CGI.escapeHTML(name[:text]) %></text>
 </g>
