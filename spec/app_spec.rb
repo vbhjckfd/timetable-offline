@@ -987,6 +987,44 @@ RSpec.describe App do
       end
     end
 
+    context 'with a line of 40 stops' do
+      let(:long) { (0...40).map { |i| line_stop(9100 + i, "Зупинка #{i}.", 49.70 + i * 0.005) } }
+
+      before do
+        stub_all_stops({ 'code' => 9107, 'eng_name' => '', 'location' => [49.735, 24.0], 'routes' => %w[А46 А47 Т30] })
+        stub_line(long, long.reverse)
+      end
+
+      it 'gets a plate long enough for the names unless ?length= says otherwise' do
+        get '/route/T30'
+        expect(last_response.body).to include('width="1054mm" height="230mm"')
+        get '/route/T30?length=710'
+        expect(last_response.body).to include('width="710mm" height="230mm"')
+      end
+
+      it 'keeps the ends and the busiest stops with ?stops=key, and says so' do
+        get '/route/T30?stops=key'
+        body = last_response.body
+        expect(body).to include('width="710mm"', '>Зупинка 0.<', '>Зупинка 7.<', '>Зупинка 39.<', '>Основні зупинки<')
+        expect(body.scan(/>Зупинка \d+\.</).length).to eq(18)
+        expect(body).not_to include('>Зупинка 6.<')
+        expect(body).not_to include('>Зупинка 8.<')
+      end
+
+      it 'draws every stop without ?stops=key' do
+        get '/route/T30'
+        expect(last_response.body.scan(/>Зупинка \d+\.</).length).to eq(40)
+        expect(last_response.body).not_to include('Основні зупинки')
+      end
+    end
+
+    it 'leaves nothing out of a short line with ?stops=key' do
+      stub_line(there, there.reverse)
+      get '/route/T30?stops=key'
+      expect(last_response.body).to include('>Середина<')
+      expect(last_response.body).not_to include('Основні зупинки')
+    end
+
     it 'shows trams and trolleybuses at poles within 150 m, never buses or the route itself' do
       stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => [49.811, 24.0], 'routes' => %w[Т02 А46 Т30] },
                      { 'code' => 2, 'eng_name' => '', 'location' => [49.813, 24.0], 'routes' => ['Т09'] })
