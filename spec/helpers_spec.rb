@@ -524,3 +524,31 @@ RSpec.describe '#fixed_stop_name' do
     expect(fixed_stop_name('Шухевича')).to eq('Шухевича')
   end
 end
+
+RSpec.describe '#line_columns' do
+  def stops(*names) = names.map { |n| { 'name' => n } }
+
+  # The way back is given as the API lists it: from the far end home.
+  def columns(out, back) = line_columns([stops(*out), stops(*back)]).map { |c| [c[:name], c[:way], c[:split]] }
+
+  it 'gives a stop served both ways one column' do
+    expect(columns(%w[A B C], %w[C B A])).to eq([['A', :both, false], ['B', :both, false], ['C', :both, false]])
+  end
+
+  it 'marks a stop served one way only, without splitting the line' do
+    expect(columns(%w[A B C], %w[C A])).to eq([['A', :both, false], ['B', :out, false], ['C', :both, false]])
+    expect(columns(%w[A C], %w[C B A])).to eq([['A', :both, false], ['B', :back, false], ['C', :both, false]])
+  end
+
+  it 'splits the line where the two ways use different stops, taking turns' do
+    expect(columns(%w[A P Q Z], %w[Z Y X A])).to eq(
+      [['A', :both, false], ['P', :out, true], ['X', :back, true], ['Q', :out, true], ['Y', :back, true], ['Z', :both, false]]
+    )
+  end
+
+  it 'lists a terminus with separate arrival and departure poles once, keeping both poles' do
+    line = line_columns([stops('A', 'B', 'B'), stops('B', 'A')])
+    expect(line.map { |c| c[:name] }).to eq(%w[A B])
+    expect(line.last[:poles].length).to eq(3)
+  end
+end
