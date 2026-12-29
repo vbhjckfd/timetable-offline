@@ -520,8 +520,44 @@ RSpec.describe '#fixed_stop_name' do
     expect(fixed_stop_name('Лисиничі.Героїв Крут')).to eq('Лисиничі, Героїв Крут')
   end
 
+  it 'gives the poles of one stop one name' do
+    expect(fixed_stop_name('Автостанція № 6')).to eq('Автостанція №6')
+    expect(fixed_stop_name("Станція п'ятий парк")).to eq("Станція П'ятий парк")
+    expect(fixed_stop_name('Котика')).to eq('Богдана Котика')
+  end
+
   it 'leaves other names as they are' do
     expect(fixed_stop_name('Шухевича')).to eq('Шухевича')
+  end
+end
+
+RSpec.describe '#eng_name_for' do
+  it 'corrects typos and gives one stop one English name' do
+    { '“5th park“ railvay station' => '5th Park railway station', "Epi\u0441entr" => 'Epicentr',
+      'Lem square' => 'Lem Square', 'Lema Square' => 'Lem Square',
+      'Ploshcha Kropyvnytskoho' => 'Kropyvnytskoho square', 'Railway station' => 'Main Railway station' }.each do |sent, name|
+      expect(eng_name_for(0, sent)).to eq(name)
+    end
+  end
+end
+
+RSpec.describe '#key_columns' do
+  # A line of stops both ways make, then the given ends; busy stops are the ones it would pick.
+  def kept(head, tail)
+    middle = (0...30).map { |i| { name: "S#{i}", way: :both, routes: 1 } }
+    ends = [head, tail].map { |stops| stops.map { |name, way| { name: name, way: way, routes: 9 } } }
+    key_columns(ends[0] + middle + ends[1]).map { |c| [c[:name], c[:way]] }
+  end
+
+  it 'keeps a stop the line passes twice once' do
+    names = kept([['A', :both], ['Park', :out], ['A', :out]], [['Z', :both]]).map(&:first)
+    expect(names.count('A')).to eq(1)
+  end
+
+  it 'ends at the stop served both ways, not where the turning loop comes back to it' do
+    expect(kept([['A', :both]], [['Z', :both], ['Loop', :out], ['Z', :out]]).last).to eq(['Z', :both])
+    expect(kept([['A', :back], ['Loop', :back], ['A', :both]], [['Z', :both]]).first).to eq(['A', :both])
+    expect(kept([['A', :both]], [['Y', :both], ['Z', :out]]).last).to eq(['Z', :out])
   end
 end
 
@@ -577,6 +613,12 @@ RSpec.describe '#line_lanes' do
   it 'breaks a lane at a stop both ways serve without it, but not at a one-way stop' do
     expect(lanes(:trol, [[], [t22], [], [t22], []])).to eq([['t22', [1], 0], ['t22', [3], 0]])
     expect(lanes(:trol, [[], [t22], [], [t22], []], one_way: [2])).to eq([['t22', [1, 3], 0]])
+  end
+
+  it 'breaks a lane on a key stops plate at a stop left out that both ways serve without it' do
+    all = [[], [t22], [], [t22], [t22], [t22], []].map { |ts| { transfers: ts, way: :both } }
+    lanes = line_lanes(all.values_at(0, 1, 3, 5, 6), :trol, all)
+    expect(lanes.map { |l| l[:stops] }).to contain_exactly([1], [2, 3])
   end
 
   it 'has no lane for a route met only at the terminus' do

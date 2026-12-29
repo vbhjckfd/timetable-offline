@@ -38,26 +38,33 @@
   arrow = ->(x, y, q) { "M#{r2.(x - q)} #{r2.(y - q.abs)}L#{r2.(x + q * 1.1)} #{r2.(y)}L#{r2.(x - q)} #{r2.(y + q.abs)}L#{r2.(x - q * 0.45)} #{r2.(y)}z" }
 
   # A lane's badge sits on it between two stops, near its middle but clear of other badges;
-  # a crowded one, or one with a single stop, carries it on a loose end.
+  # a crowded one, or one with a single stop, carries it on a loose end. Wide gaps have room
+  # beside their middle too, and badges that still overlap shrink until they do not.
   lane_badge = [19, pitch * 0.62].min
-  taken = []
-  lane_badges = lanes.sort_by { |l| l[:stops].length }.map do |lane|
+  aside = [pitch - 2 * half - lane_badge, 0].max / 2
+  # How far apart two badges are, in the measure where they touch at their mean size: trams'
+  # are diamonds, the others squares.
+  apart = ->(a, b) { [(a[:x] - b[:x]).abs, (a[:y] - b[:y]).abs].then { |d| a[:tram] && b[:tram] ? d.sum : d.max } }
+  mean = ->(a, b) { (a[:size] + b[:size]) / 2 }
+  lane_badges = lanes.sort_by { |l| l[:stops].length }.each_with_object([]) do |lane, placed|
     first, final = lane[:stops].minmax
     spots = (first...final).map { |i| xs[i] + pitch / 2 }
     spots << xs[final] + pitch / 2 if final < last
     spots << xs[first] - pitch / 2 if first.positive?
     middle = (xs[first] + xs[final]) / 2
-    x = spots.min_by do |spot|
-      crowding = taken.sum { |tx, ty| [0, lane_badge * 1.05 - Math.hypot(spot - tx, lane_y.(lane) - ty)].max }
-      [crowding.round(2), (spot - middle).abs]
+    tram = lane[:route][:type] == :tram
+    badges = spots.product([0, -aside, aside].uniq).map do |spot, off|
+      { lane: lane, x: spot + off, y: lane_y.(lane), tram: tram, size: tram ? lane_badge : lane_badge * 0.8, off: off.abs, away: (spot - middle).abs }
     end
-    taken << [x, lane_y.(lane)]
-    { lane: lane, x: x, size: lane[:route][:type] == :tram ? lane_badge : lane_badge * 0.8 }
+    placed << badges.min_by { |b| [placed.sum { |other| [0, mean.(b, other) * 1.05 - apart.(b, other)].max }.round(2), b[:off], b[:away]] }
   end
+  fits = lane_badges.map { |b| (lane_badges - [b]).map { |other| apart.(b, other) / mean.(b, other) }.push(1).min }
+  lane_badges.zip(fits) { |b, fit| b[:size] *= fit }
 
   # Below the lanes, under its stop or between the stops that share it: the Town Hall tower, train
   # and bus stations, then the transfers that are no lane, by kind, each kind's pictogram over its
-  # badges. Drawn full size and scaled to the room there is.
+  # badges. Drawn full size and scaled to the room there is, but for station names, which stay
+  # readable while the pictograms shrink to half; only then do they get smaller too.
   below_y = (lanes.empty? ? line_y + half : lanes.map(&lane_y).max + lane_badge / 2) + 4
   below = line_blocks(columns, lanes)
   centres = below.map { |b| (xs[b[:stops].first] + xs[b[:stops].last]) / 2 }
@@ -77,29 +84,42 @@
     tower_height = b[:tower] ? 22 : 0
     # A station's names stay clear of the neighbours: one a little too long shrinks, a longer one
     # breaks at spaces and hyphens first. The Ukrainian name, being the bigger, breaks at once.
-    y = tower_height
-    stations = b[:stations].map do |station|
-      base = y + 14.2
-      fit = 1
-      lines = [[station[:name], 7, 1, nil], [station[:name_en], 6, 0.75, 'en']].reject { |name, *| name.empty? }.flat_map do |name, size, squeeze, style|
-        texts = [name]
-        if myriad_width(name, size * squeeze) > room
-          texts = name.split(/(?<=[- ])/).each_with_object([]) do |word, rows|
-            rows.any? && myriad_width((rows.last + word).strip, size) <= room ? rows.last << word : rows << +word
-          end.map(&:strip)
+    # Sizes are in the block's own units, `scale` of a millimetre; no name goes under `least` mm
+    # unless a word of it is too wide.
+    lay_out = ->(scale, least) do
+      wide = room / scale
+      y = tower_height
+      stations = b[:stations].map do |station|
+        base = y + 14.2
+        fit = 1
+        lines = [[station[:name], 7, 1, nil], [station[:name_en], 6, 0.75, 'en']].reject { |name, *| name.empty? }.flat_map do |name, full, squeeze, style|
+          size = [full * fit, least / scale].max
+          texts = [name]
+          if myriad_width(name, [size * squeeze, least / scale].max) > wide
+            texts = name.split(/(?<=[- ])/).each_with_object([]) do |word, rows|
+              rows.any? && myriad_width((rows.last + word).strip, size) <= wide ? rows.last << word : rows << +word
+            end.map(&:strip)
+          end
+          size *= [1, wide / texts.map { |text| myriad_width(text, size) }.max].min
+          fit = [fit, size / full].min
+          texts.map { |text| { text: text, size: size, style: style, y: (base += size) - size * 0.24 } }
         end
-        fit = [fit, room / texts.map { |text| myriad_width(text, size) }.max].min
-        size *= fit
-        texts.map { |text| { text: text, size: size, style: style, y: (base += size) - size * 0.24 } }
+        top, y = y, base + 2.5
+        { kind: station[:kind], name: station[:name], y: top, lines: lines, width: lines.map { |line| myriad_width(line[:text], line[:size]) }.max }
       end
-      top, y = y, base + 2.5
-      { kind: station[:kind], name: station[:name], y: top, lines: lines, width: lines.map { |line| myriad_width(line[:text], line[:size]) }.max }
+      [stations, y]
     end
-    routes_y = y
-    scale, abreast, tall = (1..[groups.values.map(&:length).max.to_i, 1].max).map do |n|
-      tall = routes_y + groups.values.sum { |rs| 17.5 + (rs.length / n.to_f).ceil * 16 }
-      [[1.0, room / (n * 16.0), (height - 6 - below_y) / tall].min, n, tall]
-    end.max
+    most = [groups.values.map(&:length).max.to_i, 1].max
+    sizes = [[4, 0.5], [3.5, 0.5], [3, 0.5], [0, 0.02]].flat_map { |least, smallest| 1.0.step(smallest, -0.02).map { |s| [s, least] } }
+    scale, abreast, tall, stations, routes_y = sizes.lazy.filter_map do |s, least|
+      stations, y = lay_out.(s, least)
+      tall = nil
+      n = most.downto(1).find do |k|
+        tall = y + groups.values.sum { |rs| 17.5 + (rs.length / k.to_f).ceil * 16 }
+        k * 16 * s <= room && tall * s <= height - 6 - below_y
+      end
+      [s, n, tall, stations, y] if n
+    end.first
     reach = scale * [abreast * 8, 7.5, stations.map { |s| s[:width] }.max.to_f / 2].max
     { x: x, stops: stops, scale: scale, abreast: abreast, groups: groups, stations: stations, routes_y: routes_y, tower_height: tower_height,
       span: [x - reach, x + reach], bottom: below_y + scale * tall }
@@ -188,7 +208,7 @@
   </g>
   <% end %>
 
-  <% lane_badges.each do |b| y = lane_y.(b[:lane]); first, final = b[:lane][:stops].minmax.map { |i| xs[i] } %>
+  <% lane_badges.each do |b| y = b[:y]; first, final = b[:lane][:stops].minmax.map { |i| xs[i] } %>
   <% unless b[:x].between?(first, final) %>
   <line x1="<%= r2.(b[:x] > final ? final + half : first - half) %>" y1="<%= y %>" x2="<%= r2.(b[:x]) %>" y2="<%= y %>" stroke="<%= e.(b[:lane][:route][:color]) %>" stroke-width="2.8"/>
   <% end %>
