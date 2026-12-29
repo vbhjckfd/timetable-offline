@@ -1,157 +1,140 @@
 <%
-  # A plate for inside the vehicle, in mm: `length` long, 260 high.
+  # A plate for inside the vehicle, in mm: `length` long, 230 high, laid out like the inner side
+  # of the city's tram plates. The route is a thick line with a white capsule for each stop;
+  # routes running alongside are thin lanes under it, which the capsules reach down to.
   e = ->(s) { ERB::Util.html_escape(s.to_s) }
-  r2 = ->(n) { n.round(2) }
-  color = e.(route['color'] || '#0E4F95')
-  ink = e.(route['text_color'] || '#FFFFFF')
-  kind = if badge.start_with?('n') then ['Нічний автобус', 'Night bus']
-         else { 'tram' => %w[Трамвай Tram], 'trolleybus' => %w[Тролейбус Trolleybus] }.fetch(route['type'], %w[Автобус Bus])
-         end
+  r2 = ->(n) { n.to_f.round(2) }
+  line_color = e.(color)
 
-  left = 76.0
-  band_top = 143
-  line_y = 170
-  band_bottom = 197
-  line_width = 9
-  # How far each way runs from the middle where the line splits: traffic keeps right.
-  lanes = { out: 12, back: -12 }
-  slant = Math.sqrt(0.5)
-  # RoadUA Bold runs about this much wider than Regular, whose advances are measured.
-  bold = 1.06
+  height = 230
+  left = 36.0
+  line_y = 130
   last = columns.length - 1
+  slant = Math.sqrt(0.5)
 
-  # Names shrink on a crowded line, and each further if it would reach the title.
-  spare = (length - 45 - left) / last
-  size = [10.5, [7.6, 250.0 / columns.length * length / 1000].max, 0.45 * spare].min
-  labels = columns.each_with_index.map do |c, i|
-    full = size * (i.zero? || i == last ? 1.2 : 1)
+  # Names shrink on a crowded line, and each further if it would leave the plate.
+  # The last stop leaves 82 mm for the route's badge.
+  spare = (length - 82 - left) / last
+  size = [12, 0.47 * spare].min
+  labels = columns.map do |c|
     name = short_name(c[:name])
     name_en = short_name(c[:name_en])
-    width = [roadua_width(name, full) * bold, roadua_width(name_en, full * 0.64)].max
-    fit = [1.0, 126 / width].min
-    { name: name, name_en: name_en, size: full * fit, width: width * fit }
+    width = [myriad_width(name, size), myriad_width(name_en, size * 0.84)].max
+    fit = [1.0, 128 / width].min
+    { name: name, name_en: name_en, size: size * fit, width: width * fit }
   end
-  # Stops stand evenly, as far apart as the last names leaning right leave room for.
-  pitch = [spare, *(1..last).map { |i| (length - 18 - left - labels[i][:width] * slant) / i }].min
+  pitch = [spare, *(1..last).map { |i| (length - 10 - left - labels[i][:width] * slant) / i }].min
   xs = columns.each_index.map { |i| left + pitch * i }
-  ys = columns.map { |c| c[:split] ? line_y + lanes[c[:way]] : line_y }
 
-  # The line: single runs, and between them the two ways side by side.
-  paths = []
-  arrows = []
-  ends = [0, last]
-  columns.each_index.chunk_while { |a, b| columns[a][:split] == columns[b][:split] }.each do |run|
-    unless columns[run.first][:split]
-      paths << run.map { |i| [xs[i], line_y] }
-      next
+  lane_y = ->(lane) { line_y + 7.2 + 6 * lane[:slot] }
+  half = [5.1, pitch * 0.3].min
+  overhang = [10, pitch * 0.3].min
+  passing = ->(i) { lanes.select { |l| i.between?(*l[:stops].minmax) } }
+
+  # A lane's badge sits on it between two stops, near its middle but clear of other badges;
+  # a crowded one, or one with a single stop, carries it on a loose end.
+  lane_badge = [19, pitch * 0.62].min
+  taken = []
+  lane_badges = lanes.sort_by { |l| l[:stops].length }.map do |lane|
+    first, final = lane[:stops].minmax
+    spots = (first...final).map { |i| xs[i] + pitch / 2 }
+    spots << xs[final] + pitch / 2 if final < last
+    spots << xs[first] - pitch / 2 if first.positive?
+    middle = (xs[first] + xs[final]) / 2
+    x = spots.min_by do |spot|
+      crowding = taken.sum { |tx, ty| [0, lane_badge * 1.05 - Math.hypot(spot - tx, lane_y.(lane) - ty)].max }
+      [crowding.round(2), (spot - middle).abs]
     end
-    before = run.first - 1 if run.first.positive?
-    after = run.last + 1 if run.last < last
-    bend = [pitch * 0.55, 16].min
-    lanes.each do |way, dy|
-      stops = run.select { |i| columns[i][:way] == way }
-      # A line that ends split has a terminus on each way.
-      ends << stops.first unless before
-      ends << stops.last unless after
-      from = before ? [[xs[before], line_y], [xs[before] + pitch * 0.2, line_y], [xs[before] + pitch * 0.2 + bend, line_y + dy]] : [[xs[stops.first], line_y + dy]]
-      to = after ? [[xs[after] - pitch * 0.2 - bend, line_y + dy], [xs[after] - pitch * 0.2, line_y], [xs[after], line_y]] : [[xs[stops.last], line_y + dy]]
-      paths << from + to
-      run.each_cons(2) do |a, b|
-        x = (xs[a] + xs[b]) / 2
-        arrows << [x, line_y + dy, way] if x.between?(from.last[0], to.first[0])
-      end
-    end
+    taken << [x, lane_y.(lane)]
+    { lane: lane, x: x, size: lane[:route][:type] == :tram ? lane_badge : lane_badge * 0.8 }
   end
 
-  arrow = lambda do |x, y, way, w, h, fill|
-    s = way == :out ? 1 : -1
-    %(<path d="M#{r2.(x - s * w / 2)} #{r2.(y - h / 2)}l#{s * w} #{h / 2}l#{-s * w} #{h / 2}z" fill="#{fill}"/>)
+  # Below the lanes, under its stop: the train station, then the transfers that are no lane, by
+  # kind, each kind's pictogram over its badges. Drawn full size and scaled to the room there is.
+  below = columns.each_with_index.to_h do |c, i|
+    laned = lanes.select { |l| l[:stops].include?(i) }.map { |l| l[:route] }
+    [i, (c[:transfers] - laned).group_by { |r| r[:type] }]
+  end
+  below.reject! { |i, groups| groups.empty? && !columns[i][:rail] }
+  below_y = (lanes.empty? ? line_y + half : lanes.map(&lane_y).max + lane_badge / 2) + 4
+  blocks = below.map do |i, groups|
+    room = [66, *(below.keys - [i]).map { |k| (k - i).abs * pitch - 2 }].min
+    rail = columns[i][:rail]
+    rail_width = rail ? myriad_width(rail, 7) : 0
+    rail_named = rail && rail != columns[i][:name] && rail_width <= room
+    rail_height = rail ? (rail_named ? 23 : 15) : 0
+    scale, abreast = (1..[groups.values.map(&:length).max.to_i, 1].max).map do |n|
+      tall = rail_height + groups.values.sum { |rs| 17.5 + (rs.length / n.to_f).ceil * 16 }
+      [[1.0, room / (n * 16.0), (height - 6 - below_y) / tall].min, n]
+    end.max
+    { x: xs[i], scale: scale, abreast: abreast, groups: groups, rail: rail, rail_named: rail_named, rail_height: rail_height }
   end
 
-  # Transfer badges, two abreast or one, whichever keeps them bigger: they must fit between
-  # neighbouring stops, and the tallest stack above the plate's foot.
-  badge_size, abreast = [2, 1].map do |n|
-    tallest = [columns.map { |c| (c[:transfers].length / n.to_f).ceil }.max, 1].max
-    [[11.5, (pitch - 2) / n - 1, 46.0 / tallest - 1].min, n]
-  end.max_by(&:first)
-  step = badge_size + 1
-
-  # Both ends of the route, as the outward direction has them.
-  outward = columns.each_index.reject { |i| columns[i][:way] == :back }
-  title = [labels[outward.first], labels[outward.last]]
-  title_ua = title.map { |l| l[:name] }.join(' – ')
-  title_en = title.map { |l| l[:name_en] }.reject(&:empty?).join(' – ')
-  title_fit = [1.0, (length - left - 20) / [roadua_width(title_ua, 17) * bold, roadua_width(title_en, 9)].max].min
+  # The route's badge ends the line; only a diamond's slope leaves the last name room beside it.
+  badge_size = type == :tram ? 56 : 44
+  badge_x = [xs[last] + (type == :tram ? half + 3 : 23), length - badge_size - 6].min
   qr_side = qrcode[/width="(\d+)"/, 1].to_f
 %><?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="<%= length %>mm" height="260mm" viewBox="0 0 <%= length %> 260" version="1.1" style="text-rendering:geometricPrecision">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="<%= length %>mm" height="<%= height %>mm" viewBox="0 0 <%= length %> <%= height %>" version="1.1" style="text-rendering:geometricPrecision">
   <defs>
     <style type="text/css">
       <![CDATA[
-      @font-face { font-family: "RoadUA"; font-weight: 400; font-style: normal; src: url("data:font/otf;base64,<%= ROADUA_REGULAR_OTF %>") format("opentype"); }
-      @font-face { font-family: "RoadUA"; font-weight: 700; font-style: normal; src: url("data:font/otf;base64,<%= ROADUA_BOLD_OTF %>") format("opentype"); }
-      text { font-family: 'RoadUA', sans-serif; fill: #111; }
-      .b { font-weight: 700; }
-      .en { fill: #666; }
+      @font-face { font-family: "MyriadPro"; font-weight: 400; font-style: normal; src: url("data:font/otf;base64,<%= MYRIAD_REGULAR_OTF %>") format("opentype"); }
+      text { font-family: 'MyriadPro', 'Myriad Pro', sans-serif; fill: #1a1a18; }
+      .en { fill: #7d8488; }
       ]]>
     </style>
   </defs>
-  <rect width="<%= length %>" height="260" fill="#fff"/>
-  <rect x="<%= left - 12 %>" y="<%= band_top %>" width="<%= length - left + 12 %>" height="<%= band_bottom - band_top %>" fill="#EAF1F6"/>
-  <rect y="252" width="<%= length %>" height="8" fill="<%= color %>"/>
+  <rect width="<%= length %>" height="<%= height %>" fill="#fff"/>
 
-  <image xlink:href="<%= icon_href(badge) %>" x="14" y="10" width="46" height="46"/>
-  <text x="37" y="68" font-size="<%= r2.([9.0, 9 * 60 / (roadua_width(kind[0], 9) * bold)].min) %>" text-anchor="middle" class="b"><%= kind[0] %></text>
-  <text x="37" y="76" font-size="6.5" text-anchor="middle" class="en"><%= kind[1] %></text>
-  <text x="<%= left %>" y="27" font-size="<%= r2.(17 * title_fit) %>" class="b"><%= e.(title_ua) %></text>
-  <text x="<%= left %>" y="38" font-size="<%= r2.(9 * title_fit) %>" class="en"><%= e.(title_en) %></text>
-  <g transform="translate(20 <%= band_top + 3 %>) scale(<%= (34 / qr_side).round(4) %>)"><%= qrcode %></g>
-  <text x="37" y="<%= band_top + 46 %>" font-size="6" text-anchor="middle">lad.lviv.ua</text>
-
-  <%# Names, each on a leader down to its stop; the leader of the lower way passes behind the upper. %>
-  <% columns.each_with_index do |c, i| label = labels[i] %>
-  <path d="M<%= r2.(xs[i]) %> <%= band_top - 3 %>V<%= ys[i] %>" stroke="#111" stroke-width="0.7"/>
-  <% unless c[:way] == :both %>
-  <%= arrow.(xs[i] + (c[:way] == :out ? 0.3 : -0.3), band_top + 4.2, c[:way], 5.0, 6.4, '#111') %>
+  <line x1="<%= r2.(xs[0]) %>" y1="<%= line_y %>" x2="<%= r2.(xs[last]) %>" y2="<%= line_y %>" stroke="<%= line_color %>" stroke-width="5.6"/>
+  <% lanes.each do |lane| first, final = lane[:stops].minmax %>
+  <line class="lane" x1="<%= r2.(xs[first] - (first.zero? ? 0 : overhang)) %>" y1="<%= lane_y.(lane) %>" x2="<%= r2.(xs[final] + (final == last ? 0 : overhang)) %>" y2="<%= lane_y.(lane) %>" stroke="<%= e.(lane[:route][:color]) %>" stroke-width="2.8"/>
   <% end %>
-  <g transform="translate(<%= r2.(xs[i] + 1.5) %> <%= band_top - 5 %>) rotate(-45)">
-    <text font-size="<%= r2.(label[:size]) %>" class="b"><%= e.(label[:name]) %></text>
-    <text y="<%= r2.(label[:size] * 0.72) %>" font-size="<%= r2.(label[:size] * 0.64) %>" class="en"><%= e.(label[:name_en]) %></text>
+
+  <% columns.each_with_index do |c, i| x = xs[i]; label = labels[i]
+     here, by = passing.(i).partition { |l| l[:stops].include?(i) }
+     bottom = here.map(&lane_y).max %>
+  <rect x="<%= r2.(x - half) %>" y="<%= r2.(line_y - half) %>" width="<%= r2.(2 * half) %>" height="<%= r2.(bottom ? bottom - line_y + half + 3.2 : 2 * half) %>" rx="<%= r2.(half) %>" fill="#fff" stroke="<%= line_color %>" stroke-width="1.2"/>
+  <%# A lane that passes this stop by runs over its capsule. %>
+  <% by.each do |lane| next unless bottom && lane_y.(lane) < bottom %>
+  <rect x="<%= r2.(x - half - 1) %>" y="<%= r2.(lane_y.(lane) - 1.4) %>" width="<%= r2.(2 * half + 2) %>" height="2.8" fill="<%= e.(lane[:route][:color]) %>"/>
+  <% end %>
+  <% unless c[:way] == :both; q = half * 0.62 * (c[:way] == :out ? 1 : -1) %>
+  <path class="way" d="M<%= r2.(x - q) %> <%= r2.(line_y - q.abs) %>L<%= r2.(x + q * 1.1) %> <%= line_y %>L<%= r2.(x - q) %> <%= r2.(line_y + q.abs) %>L<%= r2.(x - q * 0.45) %> <%= line_y %>z" fill="<%= line_color %>"/>
+  <% end %>
+  <g transform="translate(<%= r2.(x + 1) %> <%= r2.(line_y - half - 3.5) %>) rotate(-45)">
+    <text x="<%= r2.(label[:size] * -0.1) %>" y="<%= r2.(label[:size] * -0.86) %>" font-size="<%= r2.(label[:size] * 0.84) %>" class="en"><%= e.(label[:name_en]) %></text>
+    <text font-size="<%= r2.(label[:size]) %>"><%= e.(label[:name]) %></text>
   </g>
   <% end %>
 
-  <% paths.each do |points| %>
-  <polyline points="<%= points.map { |x, y| "#{r2.(x)},#{y}" }.join(' ') %>" fill="none" stroke="<%= color %>" stroke-width="<%= line_width %>" stroke-linejoin="round"/>
+  <% lane_badges.each do |b| y = lane_y.(b[:lane]); first, final = b[:lane][:stops].minmax.map { |i| xs[i] } %>
+  <% unless b[:x].between?(first, final) %>
+  <line x1="<%= r2.(b[:x] > final ? final + half : first - half) %>" y1="<%= y %>" x2="<%= r2.(b[:x]) %>" y2="<%= y %>" stroke="<%= e.(b[:lane][:route][:color]) %>" stroke-width="2.8"/>
   <% end %>
-  <% arrows.each do |x, y, way| %>
-  <%= arrow.(x, y, way, 5.0, 5.6, ink) %>
-  <% end %>
-
-  <% columns.each_with_index do |c, i| x = r2.(xs[i]); y = ys[i] %>
-  <% if ends.include?(i) %>
-  <path d="M<%= r2.(xs[i] - 8) %> <%= y %>l8 -8l8 8l-8 8z" fill="#111"/>
-  <% elsif c[:transfers].length >= 3 %>
-  <circle cx="<%= x %>" cy="<%= y %>" r="6.2" fill="#fff" stroke="#111" stroke-width="1.8"/>
-  <% else half = c[:way] != :both && !c[:split] %>
-  <%# On the single line a one-way stop cuts only the half its way runs on. %>
-  <rect x="<%= r2.(xs[i] - 1.7) %>" y="<%= half && c[:way] == :out ? y : y - line_width / 2.0 %>" width="3.4" height="<%= half ? line_width / 2.0 : line_width %>" fill="#fff"/>
+  <image xlink:href="<%= icon_href(b[:lane][:route][:name]) %>" x="<%= r2.(b[:x] - b[:size] / 2) %>" y="<%= r2.(y - b[:size] / 2) %>" width="<%= r2.(b[:size]) %>" height="<%= r2.(b[:size]) %>"/>
   <% end %>
 
-  <%# The train station: timetable-frontend's icon, named where there is room and the stop's name does not say it. %>
-  <% if c[:rail]
-       name_width = roadua_width(c[:rail], 6.5) * bold
-       beside = [i - 1, i + 1].any? { |k| k.between?(0, last) && columns[k][:rail] }
-       named = i.positive? && c[:rail] != c[:name] && name_width + 10 <= (beside ? pitch - 3 : pitch * 1.7)
-       rail_x = xs[i] - (named ? 10 + name_width : 9) / 2 %>
-  <g transform="translate(<%= r2.(rail_x) %> <%= band_bottom - 10 %>) scale(0.375)"><title><%= e.(c[:rail]) %></title><path fill="#111" d="M12 2C8 2 4 2.5 4 6v9.5A3.5 3.5 0 0 0 7.5 19L6 20.5v.5h2.2l2-2h3.6l2 2H18v-.5L16.5 19a3.5 3.5 0 0 0 3.5-3.5V6c0-3.5-4-4-8-4zM7.5 17a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></g>
-  <% if named %>
-  <text x="<%= r2.(rail_x + 10) %>" y="<%= band_bottom - 3.2 %>" font-size="6.5" class="b"><%= e.(c[:rail]) %></text>
-  <% end %>
+  <% blocks.each do |b| %>
+  <g transform="translate(<%= r2.(b[:x]) %> <%= r2.(below_y) %>) scale(<%= b[:scale].round(4) %>)">
+    <% if b[:rail] %>
+    <%# timetable-frontend's icon for a suburban train station. %>
+    <g transform="translate(-6.5 0) scale(0.5417)"><title><%= e.(b[:rail]) %></title><path fill="#1a1a18" d="M12 2C8 2 4 2.5 4 6v9.5A3.5 3.5 0 0 0 7.5 19L6 20.5v.5h2.2l2-2h3.6l2 2H18v-.5L16.5 19a3.5 3.5 0 0 0 3.5-3.5V6c0-3.5-4-4-8-4zM7.5 17a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></g>
+    <% if b[:rail_named] %>
+    <text y="19.5" font-size="7" text-anchor="middle"><%= e.(b[:rail]) %></text>
+    <% end %>
+    <% end %>
+    <% y = b[:rail_height]; b[:groups].each do |kind, routes| %>
+    <image xlink:href="<%= icon_href(kind == :tram ? 'ico-tram' : 'ico-trolleybus-grey') %>" x="-7" y="<%= y %>" width="14" height="14"/>
+    <% y += 15.5; routes.each_slice(b[:abreast]) do |row| %>
+    <% row.each_with_index do |r, k| %>
+    <image xlink:href="<%= icon_href(r[:name]) %>" x="<%= r2.(k * 16 - (row.length * 16 - 1) / 2.0) %>" y="<%= y %>" width="15" height="15"/>
+    <% end; y += 16; end; y += 2; end %>
+  </g>
   <% end %>
 
-  <% first_x = xs[i] - ([c[:transfers].length, abreast].min * step - 1) / 2 %>
-  <% c[:transfers].each_with_index do |name, k| %>
-  <image xlink:href="<%= icon_href(name) %>" x="<%= r2.(first_x + k % abreast * step) %>" y="<%= r2.(band_bottom + 4 + k / abreast * step) %>" width="<%= r2.(badge_size) %>" height="<%= r2.(badge_size) %>"/>
-  <% end %>
-  <% end %>
+  <image xlink:href="<%= icon_href(badge) %>" x="<%= r2.(badge_x) %>" y="<%= line_y - badge_size / 2 %>" width="<%= badge_size %>" height="<%= badge_size %>"/>
+  <g transform="translate(<%= length - 34 %> <%= height - 42 %>) scale(<%= (24 / qr_side).round(4) %>)"><%= qrcode %></g>
+  <text x="<%= length - 22 %>" y="<%= height - 11 %>" font-size="6" text-anchor="middle">lad.lviv.ua</text>
 </svg>
