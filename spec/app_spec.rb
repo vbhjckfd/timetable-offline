@@ -565,6 +565,12 @@ RSpec.describe App do
       expect(last_response.body.scan('fil84 you-are-here"').length).to eq(1)
     end
 
+    it 'finds the pin of a stop whose name is corrected' do
+      stub_stop(body: valid_body(name: 'Коновальця'))
+      get "/#{STOP_CODE}/schema"
+      expect(last_response.body).to include('Коновальця, музей Труша', 'you-are-here" cx="2370.4" cy="4675.8"')
+    end
+
     it 'keeps only the pin on the stop\'s own line when its name sits on two' do
       transfers = [{ 'route' => 'Т02', 'vehicle_type' => 'tram', 'end_stop_code' => END_STOP_CODE }]
       stub_stop(body: valid_body(name: 'Залізняка', transfers: transfers))

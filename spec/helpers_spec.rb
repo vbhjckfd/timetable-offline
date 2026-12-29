@@ -524,6 +524,8 @@ RSpec.describe '#fixed_stop_name' do
     expect(fixed_stop_name('Автостанція № 6')).to eq('Автостанція №6')
     expect(fixed_stop_name("Станція п'ятий парк")).to eq("Станція П'ятий парк")
     expect(fixed_stop_name('Котика')).to eq('Богдана Котика')
+    expect(fixed_stop_name('Великі Грибовичі')).to eq('Великі Грибовичі, Садова')
+    expect(fixed_stop_name('Коновальця')).to eq('Коновальця, музей Труша')
   end
 
   it 'leaves other names as they are' do
@@ -535,9 +537,20 @@ RSpec.describe '#eng_name_for' do
   it 'corrects typos and gives one stop one English name' do
     { '“5th park“ railvay station' => '5th Park railway station', "Epi\u0441entr" => 'Epicentr',
       'Lem square' => 'Lem Square', 'Lema Square' => 'Lem Square',
-      'Ploshcha Kropyvnytskoho' => 'Kropyvnytskoho square', 'Railway station' => 'Main Railway station' }.each do |sent, name|
+      'Ploshcha Kropyvnytskoho' => 'Kropyvnytskoho square', 'Railway station' => 'Main Railway station',
+      'Lviv Polytechnic University' => 'Lviv Polytechnic', 'Franko Museum' => 'Ivan Franko Museum',
+      'Vil’khova' => 'Vilkhova', 'Kovel’s’ka' => 'Kovelska', 'Kovel’ska' => 'Kovelska',
+      'Rus’ka' => 'Ruska', 'Videns’ka' => 'Videnska', 'Bal’zaka' => 'Balzaka',
+      'Bilohorshcha uban forest' => 'Bilohorshcha urban forest', 'Pidbirtsi, Zaliznyczna' => 'Pidbirtsi, Zaliznychna',
+      'Dublyany, school' => 'Dublyany, School',
+      'Volia- Homuletska, Centre' => 'Volia Hamuletska, Centre' }.each do |sent, name|
       expect(eng_name_for(0, sent)).to eq(name)
     end
+  end
+
+  it 'gives a pole sent under the name of another stop its own' do
+    expect(eng_name_for(405, 'Kolomyiska-Tryliovskoho')).to eq('Tryliovskoho')
+    expect(eng_name_for(410, 'Kolomyiska-Tryliovskoho')).to eq('Kolomyiska-Tryliovskoho')
   end
 end
 
