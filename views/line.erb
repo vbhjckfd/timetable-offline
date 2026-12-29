@@ -31,6 +31,9 @@
   overhang = half + [12, (pitch - 2 * half) * 0.65].min
   passing = ->(i) { lanes.select { |l| i.between?(*l[:stops].minmax) } }
 
+  # Where a stop's capsule ends: under the line, or under the lowest lane that stops there.
+  foot = ->(i) { [line_y + half, *lanes.select { |l| l[:stops].include?(i) }.map { |l| lane_y.(l) + 3.2 }].max }
+
   # A lane's badge sits on it between two stops, near its middle but clear of other badges;
   # a crowded one, or one with a single stop, carries it on a loose end.
   lane_badge = [19, pitch * 0.62].min
@@ -49,26 +52,70 @@
     { lane: lane, x: x, size: lane[:route][:type] == :tram ? lane_badge : lane_badge * 0.8 }
   end
 
-  # Below the lanes, under its stop: the train station, then the transfers that are no lane, by
+  # Below the lanes, under its stop: the Town Hall tower, the train station, then the transfers that are no lane, by
   # kind, each kind's pictogram over its badges. Drawn full size and scaled to the room there is.
   below = columns.each_with_index.to_h do |c, i|
     laned = lanes.select { |l| l[:stops].include?(i) }.map { |l| l[:route] }
     [i, (c[:transfers] - laned).group_by { |r| r[:type] }]
   end
-  below.reject! { |i, groups| groups.empty? && !columns[i][:rail] }
+  tower = ->(i) { columns[i][:name] == 'Площа Ринок' }
+  below.reject! { |i, groups| groups.empty? && !columns[i][:rail] && !tower.(i) }
   below_y = (lanes.empty? ? line_y + half : lanes.map(&lane_y).max + lane_badge / 2) + 4
-  blocks = below.map do |i, groups|
-    room = [66, *(below.keys - [i]).map { |k| (k - i).abs * pitch - 2 }].min
-    rail = columns[i][:rail]
-    rail_width = rail ? myriad_width(rail, 7) : 0
-    rail_named = rail && rail != columns[i][:name] && rail_width <= room
-    rail_height = rail ? (rail_named ? 23 : 15) : 0
-    scale, abreast = (1..[groups.values.map(&:length).max.to_i, 1].max).map do |n|
-      tall = rail_height + groups.values.sum { |rs| 17.5 + (rs.length / n.to_f).ceil * 16 }
-      [[1.0, room / (n * 16.0), (height - 6 - below_y) / tall].min, n]
+  # Neighbouring stops with the very same transfers share one block between them.
+  shared = ->(a, b) { b == a + 1 && below[a] == below[b] && columns[a][:rail] == columns[b][:rail] && [a, b].none?(&tower) }
+  joined = below.keys.slice_when { |a, b| !shared.(a, b) }.to_a
+  centres = joined.map { |stops| (xs[stops.first] + xs[stops.last]) / 2 }
+  blocks = joined.zip(centres).map do |stops, x|
+    i = stops.first
+    groups = below[i]
+    room = [66, *(centres - [x]).map { |other| (other - x).abs - 2 }].min
+    # The station's name breaks at its hyphen, then shrinks, to stay clear of the neighbours.
+    rail = columns[i][:rail].to_s
+    rail_lines = myriad_width(rail, 7) <= room ? [rail] : rail.split(/(?<=-)/)
+    rail_width = rail_lines.map { |line| myriad_width(line, 7) }.max.to_f
+    rail_size = 7 * [1, room / [rail_width, 1].max].min
+    tower_height = tower.(i) ? 22 : 0
+    rail_height = rail.empty? ? 0 : 16 + rail_size * rail_lines.length
+    scale, abreast, tall = (1..[groups.values.map(&:length).max.to_i, 1].max).map do |n|
+      tall = tower_height + rail_height + groups.values.sum { |rs| 17.5 + (rs.length / n.to_f).ceil * 16 }
+      [[1.0, room / (n * 16.0), (height - 6 - below_y) / tall].min, n, tall]
     end.max
-    { x: xs[i], scale: scale, abreast: abreast, groups: groups, rail: rail, rail_named: rail_named, rail_height: rail_height }
+    reach = scale * [abreast * 8, 7.5, [rail_width, room].min / 2].max
+    { x: x, stops: stops, scale: scale, abreast: abreast, groups: groups, rail_lines: rail_lines, rail_size: rail_size, rail_height: rail_height, tower_height: tower_height,
+      span: [x - reach, x + reach], bottom: below_y + scale * tall }
   end
+
+  # Dotted lines tie transfers to their stop where they stand far below it, and to each of the
+  # stops that share them: the outer two curve in to the pictogram, any between drop to that line.
+  ties = blocks.flat_map do |b|
+    if b[:stops].one?
+      from = foot.(b[:stops].first)
+      next below_y - from > 11 ? ["M#{r2.(b[:x])} #{r2.(from + 2)}V#{r2.(below_y - 1.5)}"] : []
+    end
+
+    y = below_y + 7 * b[:scale]
+    b[:stops].map do |i|
+      x = xs[i]
+      from = foot.(i) + 2
+      away = (b[:x] - x).abs
+      next "M#{r2.(x)} #{r2.(from)}V#{r2.(away < 1 ? below_y - 1.5 : y - 1.4)}" unless i == b[:stops].first || i == b[:stops].last
+
+      side = x < b[:x] ? 1 : -1
+      edge = [9 * b[:scale], away * 0.6].min
+      bend = [9, away - edge, y - from].min
+      "M#{r2.(x)} #{r2.(from)}V#{r2.(y - bend)}Q#{r2.(x)} #{r2.(y)} #{r2.(x + side * bend)} #{r2.(y)}H#{r2.(b[:x] - side * edge)}"
+    end
+  end
+
+  # The credits stand where the city's plates have them, at the bottom right, or as near to it
+  # as the transfers leave room; failing that in the top left corner, which no name reaches.
+  credits_width = 78.5
+  credits_y = 200
+  in_the_way = blocks.select { |b| b[:bottom] > credits_y - 3 }.map { |b| b[:span] }
+  credits_x = [length - 42, *in_the_way.map(&:first)].map { |right| right - 4 - credits_width }.select do |x|
+    x >= 10 && x <= length - 46 - credits_width && in_the_way.none? { |from, to| from < x + credits_width + 3 && to > x - 3 }
+  end.max
+  credits_x, credits_y = 10, (partial ? 32 : 10) unless credits_x
 
   # The route's badge ends the line; only a diamond's slope leaves the last name room beside it.
   badge_size = type == :tram ? 56 : 44
@@ -92,6 +139,10 @@
   <text x="10" y="24" font-size="6" class="en">Key stops only</text>
   <% end %>
   <line x1="<%= r2.(xs[0]) %>" y1="<%= line_y %>" x2="<%= r2.(xs[last]) %>" y2="<%= line_y %>" stroke="<%= line_color %>" stroke-width="5.6"/>
+  <%# Drawn first, so that they pass under the lanes. %>
+  <% ties.each do |d| %>
+  <path class="tie" d="<%= d %>" fill="none" stroke="#6e6e6e" stroke-width="1.4" stroke-dasharray="1.4 1.4"/>
+  <% end %>
   <% lanes.each do |lane| first, final = lane[:stops].minmax %>
   <line class="lane" x1="<%= r2.(xs[first] - (first.zero? ? 0 : overhang)) %>" y1="<%= lane_y.(lane) %>" x2="<%= r2.(xs[final] + (final == last ? 0 : overhang)) %>" y2="<%= lane_y.(lane) %>" stroke="<%= e.(lane[:route][:color]) %>" stroke-width="2.8"/>
   <% end %>
@@ -99,7 +150,7 @@
   <% columns.each_with_index do |c, i| x = xs[i]; label = labels[i]
      here, by = passing.(i).partition { |l| l[:stops].include?(i) }
      bottom = here.map(&lane_y).max %>
-  <rect x="<%= r2.(x - half) %>" y="<%= r2.(line_y - half) %>" width="<%= r2.(2 * half) %>" height="<%= r2.(bottom ? bottom - line_y + half + 3.2 : 2 * half) %>" rx="<%= r2.(half) %>" fill="#fff" stroke="<%= line_color %>" stroke-width="1.2"/>
+  <rect x="<%= r2.(x - half) %>" y="<%= r2.(line_y - half) %>" width="<%= r2.(2 * half) %>" height="<%= r2.(foot.(i) - line_y + half) %>" rx="<%= r2.(half) %>" fill="#fff" stroke="<%= line_color %>" stroke-width="1.2"/>
   <%# A lane that passes this stop by runs over its capsule. %>
   <% by.each do |lane| next unless bottom && lane_y.(lane) < bottom %>
   <rect x="<%= r2.(x - half - 1) %>" y="<%= r2.(lane_y.(lane) - 1.4) %>" width="<%= r2.(2 * half + 2) %>" height="2.8" fill="<%= e.(lane[:route][:color]) %>"/>
@@ -122,14 +173,17 @@
 
   <% blocks.each do |b| %>
   <g transform="translate(<%= r2.(b[:x]) %> <%= r2.(below_y) %>) scale(<%= b[:scale].round(4) %>)">
-    <% if b[:rail] %>
+    <% if b[:tower_height].positive? %>
+    <path class="tower" fill="#7a8890" d="M7.28 7.03L6.92 7.13L6.91 7.13C6.91 7.13 6.9 7.13 6.86 7.14C6.66 7.2 5.97 7.48 5.77 8.42C5.74 8.58 5.72 8.76 5.72 8.96L5.72 20L-5.72 20L-5.72 8.96C-5.72 8.28 -5.93 7.85 -6.18 7.58C-6.25 7.5 -6.32 7.43 -6.39 7.38C-6.47 7.32 -6.54 7.28 -6.6 7.25C-6.77 7.15 -6.9 7.13 -6.9 7.13L-6.9 7.13L-6.91 7.13L-7.28 7.03L-7.35 7.01L-7.35 6.94L-7.35 0.17L-7.35 0.09L-7.27 0.08C-7.14 0.07 -7.01 0.05 -6.88 0.04C-6.75 0.03 -6.63 0.03 -6.5 0.03C-5.78 0.03 -5.29 0.19 -4.97 0.36C-4.65 0.53 -4.5 0.72 -4.46 0.79L-4.44 0.81L-4.44 3.54L-3.57 3.54L-3.57 0.53L-3.53 0.51C-3.46 0.45 -3.28 0.33 -3.01 0.21C-2.74 0.1 -2.39 0.01 -1.97 0.01L-1.97 0.01L-1.94 0.01C-1.54 0.01 -1.21 0.1 -0.96 0.21C-0.7 0.33 -0.52 0.45 -0.45 0.51L-0.42 0.53L-0.42 3.54L0.42 3.54L0.42 0.53L0.45 0.51C0.55 0.43 0.85 0.21 1.31 0.09C1.41 0.07 1.5 0.05 1.6 0.03C1.72 0.02 1.84 0.01 1.97 0.01L1.97 0.01L2.01 0.01C2.59 0.01 3.04 0.21 3.31 0.36C3.36 0.39 3.41 0.42 3.44 0.44C3.48 0.46 3.51 0.49 3.53 0.51L3.53 0.51L3.57 0.53L3.57 3.54L4.44 3.54L4.44 0.81L4.46 0.79C4.51 0.7 4.79 0.35 5.49 0.16C5.62 0.12 5.77 0.09 5.94 0.06C6.1 0.04 6.28 0.03 6.48 0.03L6.5 0.03C6.67 0.03 6.85 0.04 7.03 0.06L7.14 0.07L7.15 0.07L7.26 0.08L7.27 0.08L7.35 0.09L7.35 7.01Z"/>
+    <% end %>
+    <% if b[:rail_height].positive? %>
     <%# timetable-frontend's icon for a suburban train station. %>
-    <g transform="translate(-6.5 0) scale(0.5417)"><title><%= e.(b[:rail]) %></title><path fill="#1a1a18" d="M12 2C8 2 4 2.5 4 6v9.5A3.5 3.5 0 0 0 7.5 19L6 20.5v.5h2.2l2-2h3.6l2 2H18v-.5L16.5 19a3.5 3.5 0 0 0 3.5-3.5V6c0-3.5-4-4-8-4zM7.5 17a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></g>
-    <% if b[:rail_named] %>
-    <text y="19.5" font-size="7" text-anchor="middle"><%= e.(b[:rail]) %></text>
+    <g transform="translate(-6.5 <%= b[:tower_height] %>) scale(0.5417)"><title><%= e.(b[:rail_lines].join) %></title><path fill="#1a1a18" d="M12 2C8 2 4 2.5 4 6v9.5A3.5 3.5 0 0 0 7.5 19L6 20.5v.5h2.2l2-2h3.6l2 2H18v-.5L16.5 19a3.5 3.5 0 0 0 3.5-3.5V6c0-3.5-4-4-8-4zM7.5 17a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></g>
+    <% b[:rail_lines].each_with_index do |line, k| %>
+    <text y="<%= r2.(b[:tower_height] + 14.2 + b[:rail_size] * (0.76 + k)) %>" font-size="<%= r2.(b[:rail_size]) %>" text-anchor="middle"><%= e.(line) %></text>
     <% end %>
     <% end %>
-    <% y = b[:rail_height]; b[:groups].each do |kind, routes| %>
+    <% y = r2.(b[:tower_height] + b[:rail_height]); b[:groups].each do |kind, routes| %>
     <image xlink:href="<%= icon_href(kind == :tram ? 'ico-tram' : 'ico-trolleybus-grey') %>" x="-7" y="<%= y %>" width="14" height="14"/>
     <% y += 15.5; routes.each_slice(b[:abreast]) do |row| %>
     <% row.each_with_index do |r, k| %>
@@ -139,6 +193,10 @@
   <% end %>
 
   <image xlink:href="<%= icon_href(badge) %>" x="<%= r2.(badge_x) %>" y="<%= line_y - badge_size / 2 %>" width="<%= badge_size %>" height="<%= badge_size %>"/>
+  <g class="credits" transform="translate(<%= r2.(credits_x) %> <%= credits_y %>)">
+    <image xlink:href="<%= icon_href('plate-credits') %>" width="<%= credits_width %>" height="18.35"/>
+    <text x="55.3" y="18.5" font-size="4" text-anchor="middle" style="fill:#6e6e6e">© Єгор Каліберда, 2025</text>
+  </g>
   <g transform="translate(<%= length - 34 %> <%= height - 42 %>) scale(<%= (24 / qr_side).round(4) %>)"><%= qrcode %></g>
   <text x="<%= length - 22 %>" y="<%= height - 11 %>" font-size="6" text-anchor="middle">lad.lviv.ua</text>
 </svg>
