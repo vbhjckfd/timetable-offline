@@ -237,7 +237,7 @@ viewBox="0 0 3508 2480.4"
      width = number + 6 + roadua_width('min', 27)
      name = short_name(s['name'])
      fit = [1.0, (name_room - 22 - width) / roadua_width(name, 58.33)].min
-     eng = short_name(eng_name_for(s['code'], nil)) %>
+     eng = short_name(s['name_en']) %>
   <g transform="translate(2869.92 <%= y %>) scale(<%= text_scale.round(4) %>)">
    <%# A shrunk name rises to keep its capitals centred where full-size ones are (cap ≈ 0.7 em), level with the marker and minutes. %>
    <text y="<%= (-0.35 * 58.33 * (1 - fit)).round(2) %>" class="fil3 fnt2" style="font-size:<%= (58.33 * fit).round(2) %>px"><%= e.(name) %></text>

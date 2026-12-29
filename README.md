@@ -69,7 +69,7 @@ A 710 × 230 mm plate with every stop of a route (`/route/T30`, `/route/А46`), 
 
 `?stops=key` keeps a long line on 710 mm: its two ends and the stops where most routes meet, 18 in all and never two neighbours, with a note that these are key stops only (`key_columns`). A line of 18 stops or fewer is drawn whole.
 
-Both directions share one line; a stop only one of them makes carries an arrow. Trams or trolleybuses running alongside are thin lanes under the line, the route's own kind only, or both kinds under a bus (`line_lanes`). Beside a tram or trolleybus a lane covers only the stops both use, and at a one-way stop carries its own arrow, read from that route's stop order. Transfers of the other kind, those that only cross a bus route or are met only at the terminus, and the suburban train station the API links to a stop stand below it (under Площа Ринок, the Town Hall tower), tied to their stop with a dotted line when lanes push them far down. Neighbouring stops with the very same transfers share one block, tied to each of them. A transfer possible at two blocks side by side is shown at one only: where vehicles stop both ways, and then where it is nearer. Transfers are looked up at poles within 150 m; buses are never shown. The logos of the City Service Centre (ЦМС) and of the designer, taken from the city's own plate files, stand at the bottom right (`public/icons/plate-credits.svg`), or further left where transfers need the room. 404 for a route the API does not know.
+Both directions share one line; a stop only one of them makes carries an arrow. Trams or trolleybuses running alongside are thin lanes under the line, the route's own kind only, or both kinds under a bus (`line_lanes`). Beside a tram or trolleybus a lane covers only the stops both use, and at a one-way stop carries its own arrow, read from that route's stop order. Transfers of the other kind, those that only cross a bus route or are met only at the terminus, the suburban train station the API links to a stop, and the bus stations stand below it (under Площа Ринок, the Town Hall tower), tied to their stop with a dotted line when lanes push them far down. Neighbouring stops with the very same transfers share one block, tied to each of them. A transfer possible at two blocks side by side is shown at one only: where vehicles stop both ways, and then where it is nearer. Transfers are looked up at poles within 150 m; city buses are never shown. The API does not list bus stations, so their places are in `app.rb` (`BUS_STATIONS`, from OpenStreetMap), each shown at the line's nearest stop within 300 m. The logos of the City Service Centre (ЦМС) and of the designer, taken from the city's own plate files, stand at the bottom right (`public/icons/plate-credits.svg`), or further left where transfers need the room. 404 for a route the API does not know.
 
 ### `?only=` / `?add=` / `?remove=` — fixing up the route list
 
@@ -160,7 +160,7 @@ gcloud run services update-traffic timetable-offline --project timetable-252615 
 | `views/line.erb` | The in-vehicle line diagram |
 | `views/{header,footer,fonts}.erb` | Shared partials, including the base64 font blobs |
 | `public/icons/` | 148 hand-made SVGs — 141 route badges (`t25.svg`, `47a.svg`, …) plus the vehicle glyphs |
-| `eng_names.rb` | Fallback English stop names, for the handful the API has no translation for |
+| `eng_names.rb` | Fallback English stop names, for a stop the API has no translation for |
 | `spec/` | RSpec suite |
 
 ### 🔤 Route name normalisation
