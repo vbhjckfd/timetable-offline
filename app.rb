@@ -54,17 +54,33 @@ def eng_name_for(code, api_name)
   name = api_name.to_s.strip.empty? ? (ENG_NAMES_BY_CODE[code.to_i] || '') : api_name
   # English labels spell numbers "#5", not the Cyrillic-style "№ 5" the API sends.
   name = name.gsub(/\s*№\s*/, ' #').strip
-  ENG_NAME_FIXES.fetch(name, name)
+  ENG_NAME_FIXES[code.to_i] || ENG_NAME_FIXES.fetch(name, name)
 end
 
-# English names the API spells wrong or gives one stop's poles differently.
+# English names the API spells wrong or gives one stop's poles differently, by name or stop code.
 ENG_NAME_FIXES = {
   '“5th park“ railvay station' => '5th Park railway station',
   "Epi\u0441entr" => 'Epicentr', # a Cyrillic "с"
   'Lem square' => 'Lem Square',
   'Lema Square' => 'Lem Square',
   'Ploshcha Kropyvnytskoho' => 'Kropyvnytskoho square',
-  'Railway station' => 'Main Railway station'
+  'Railway station' => 'Main Railway station',
+  'Lviv Polytechnic University' => 'Lviv Polytechnic',
+  'Franko Museum' => 'Ivan Franko Museum',
+  'Vil’khova' => 'Vilkhova',
+  'Kovel’s’ka' => 'Kovelska',
+  'Kovel’ska' => 'Kovelska',
+  'Rus’ka' => 'Ruska',
+  'Videns’ka' => 'Videnska',
+  'Bal’zaka' => 'Balzaka',
+  'Bilohorshcha uban forest' => 'Bilohorshcha urban forest',
+  'Pidbirtsi, Zaliznyczna' => 'Pidbirtsi, Zaliznychna',
+  'Dublyany, school' => 'Dublyany, School',
+  'Volia- Homuletska, Narodnyi Dim' => 'Volia Hamuletska, Narodnyi Dim',
+  'Volia- Homuletska, Church' => 'Volia Hamuletska, Church',
+  'Volia- Homuletska, Centre' => 'Volia Hamuletska, Centre',
+  'Volia- Homuletska, Zelena' => 'Volia Hamuletska, Zelena',
+  405 => 'Tryliovskoho' # by code: sent under the name of another stop, Kolomyiska-Tryliovskoho
 }.freeze
 
 # Stop names the API spells wrong: typos, a full stop for the comma after a village, and poles
@@ -79,7 +95,9 @@ STOP_NAME_FIXES = {
   'Лисиничі.Героїв Крут' => 'Лисиничі, Героїв Крут',
   'Автостанція № 6' => 'Автостанція №6',
   "Станція п'ятий парк" => "Станція П'ятий парк",
-  'Котика' => 'Богдана Котика'
+  'Котика' => 'Богдана Котика',
+  'Коновальця' => 'Коновальця, музей Труша',
+  'Великі Грибовичі' => 'Великі Грибовичі, Садова'
 }.freeze
 
 def fixed_stop_name(name)
@@ -857,7 +875,8 @@ class App < Sinatra::Base
       halt 404, erb(:not_found, layout: false, content_type: 'text/html') if response.status == 404
       halt 503, 'Сервіс тимчасово недоступний' unless response.success?
 
-      parse_api_json(response).tap { |stop| stop['name'] = fixed_stop_name(stop['name']) }
+      # The drawing's pins are filed under the API's own names, so that one is kept too.
+      parse_api_json(response).tap { |stop| stop.merge!('api_name' => stop['name'], 'name' => fixed_stop_name(stop['name'])) }
     end
 
     # Trams and trolleybuses stopping within NEARBY_METRES of loc, from the stops there
@@ -922,7 +941,7 @@ class App < Sinatra::Base
       transfers: transfers,
       # Off unless asked for: ?fade=1 dims the lines that do not serve this stop.
       fade: %w[1 true yes on].include?(params['fade'].to_s.downcase),
-      spot: map_spot_for(stop_code, data['name'], data['transfers']),
+      spot: map_spot_for(stop_code, data['api_name'], data['transfers']),
       qrcode: qr_svg(stop_code)
     },
     content_type: 'image/svg+xml'
