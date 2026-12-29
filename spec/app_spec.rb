@@ -1037,8 +1037,8 @@ RSpec.describe App do
     end
 
     it 'runs a route of the same kind alongside, with its badge once' do
-      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => [49.80, 24.0], 'routes' => ['Т22'] },
-                     { 'code' => 2, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => ['Т22'] })
+      stub_all_stops({ 'code' => 9001, 'eng_name' => '', 'location' => [49.80, 24.0], 'routes' => ['Т22'] },
+                     { 'code' => 9002, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => ['Т22'] })
       stub_line(there, there.reverse)
       get '/route/T30'
       expect(last_response.body.scan(/class="lane"[^>]*stroke="#3E9B7D"/).length).to eq(1)
@@ -1068,8 +1068,8 @@ RSpec.describe App do
       get '/route/T30'
       expect(ties.call).to eq(0)
 
-      stub_all_stops(tram, { 'code' => 2, 'eng_name' => '', 'location' => [49.80, 24.0], 'routes' => ['Т22'] },
-                     { 'code' => 3, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => ['Т22'] })
+      stub_all_stops(tram, { 'code' => 9001, 'eng_name' => '', 'location' => [49.80, 24.0], 'routes' => ['Т22'] },
+                     { 'code' => 9002, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => ['Т22'] })
       get '/route/T30'
       expect(ties.call).to eq(1)
     end
@@ -1079,7 +1079,7 @@ RSpec.describe App do
       stub_line(there, there.reverse)
       stub_all_stops(tram.(1, 49.80, 'Т02'), tram.(2, 49.81, 'Т02'), tram.(3, 49.82, 'Т02', 'Т09'))
       get '/route/T30'
-      expect(last_response.body.scan(icon('t2')).length).to eq(2)
+      expect(last_response.body.scan(icon('t2')).length).to eq(1)
       expect(last_response.body.scan(icon('t9')).length).to eq(1)
       expect(last_response.body.scan('class="tie"').length).to eq(2)
     end
@@ -1140,6 +1140,24 @@ RSpec.describe App do
       get '/route/T30'
       expect(last_response.body.scan('class="way"').length).to eq(2)
       expect(last_response.body).to include('>Середина<', '>Інша<')
+    end
+
+    it "marks which way a lane's route goes at such a stop, from that route's own stops" do
+      stub_all_stops({ 'code' => 9002, 'name' => 'Середина', 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => %w[Т30 Т22] })
+      stub_request(:get, "#{API_BASE}/routes.json").to_return(status: 200, body: [
+        { 'short_name' => 'Тр22', 'type' => 'trolleybus', 'color' => '#3E9B7D', 'external_id' => '22' },
+        { 'short_name' => 'Тр30', 'type' => 'trolleybus', 'color' => '#EF88AA', 'external_id' => '30' }
+      ].to_json)
+      lane_route = stub_request(:get, "#{API_BASE}/routes/static/22").to_return(status: 200, body: { 'stops' => [there, []] }.to_json)
+      stub_line(there, [there[2], there[0]])
+      get '/route/T30'
+      expect(last_response.body.scan(/class="lane-way"[^>]*fill="#3E9B7D"/).length).to eq(1)
+
+      # Without its stops the plate would lack the arrow for as long as it is cached.
+      remove_request_stub(lane_route)
+      stub_request(:get, "#{API_BASE}/routes/static/22").to_return(status: 500)
+      get '/route/T30'
+      expect(last_response.status).to eq(503)
     end
 
     it 'draws a route whose ways start at different stops, and one with no way back' do
