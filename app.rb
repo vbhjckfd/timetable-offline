@@ -53,10 +53,22 @@ end
 def eng_name_for(code, api_name)
   name = api_name.to_s.strip.empty? ? (ENG_NAMES_BY_CODE[code.to_i] || '') : api_name
   # English labels spell numbers "#5", not the Cyrillic-style "№ 5" the API sends.
-  name.gsub(/\s*№\s*/, ' #').strip
+  name = name.gsub(/\s*№\s*/, ' #').strip
+  ENG_NAME_FIXES.fetch(name, name)
 end
 
-# Stop names the API spells wrong: typos, and a full stop for the comma after a village.
+# English names the API spells wrong or gives one stop's poles differently.
+ENG_NAME_FIXES = {
+  '“5th park“ railvay station' => '5th Park railway station',
+  "Epi\u0441entr" => 'Epicentr', # a Cyrillic "с"
+  'Lem square' => 'Lem Square',
+  'Lema Square' => 'Lem Square',
+  'Ploshcha Kropyvnytskoho' => 'Kropyvnytskoho square',
+  'Railway station' => 'Main Railway station'
+}.freeze
+
+# Stop names the API spells wrong: typos, a full stop for the comma after a village, and poles
+# of one stop named differently, which would make it two stops on a line.
 STOP_NAME_FIXES = {
   'Ребілітаційний центр Незламні' => 'Реабілітаційний центр Незламні',
   'Воля Гамулецька, Народний Дім' => 'Воля Гамулецька, Народний дім',
@@ -64,7 +76,10 @@ STOP_NAME_FIXES = {
   'Брюховичі. Вокзал' => 'Брюховичі, Вокзал',
   'Винники. Козацька' => 'Винники, Козацька',
   'Винники. Франка' => 'Винники, Франка',
-  'Лисиничі.Героїв Крут' => 'Лисиничі, Героїв Крут'
+  'Лисиничі.Героїв Крут' => 'Лисиничі, Героїв Крут',
+  'Автостанція № 6' => 'Автостанція №6',
+  "Станція п'ятий парк" => "Станція П'ятий парк",
+  'Котика' => 'Богдана Котика'
 }.freeze
 
 def fixed_stop_name(name)
@@ -599,7 +614,7 @@ def line_transfers(column, all_stops, running, own)
     Array(s['routes']).each do |name|
       m = met[normalize_route_name(name)]
       m[:metres] = [m[:metres], metres].min
-      m[:poles] |= [s['code']] if codes.include?(s['code']) || s['name'] == column[:name]
+      m[:poles] |= [s['code']] if codes.include?(s['code']) || fixed_stop_name(s['name']) == column[:name]
     end
   end
   met.filter_map { |name, m| [running[name], m] if running[name] && name != own }
@@ -662,10 +677,11 @@ end
 
 # A tram or trolleybus line runs alongside others of its kind only where they use the same
 # stop, so one that is merely near is a transfer there, and none if the next stop is shared.
-def settle_lanes(columns, type)
+# On a key stops plate `all` is the whole line, whose left out stops line_lanes asks about too.
+def settle_lanes(columns, type, all = columns)
   return columns unless ELECTRIC.include?(type)
 
-  columns.each { |c| c[:served] = c[:transfers].select { |r| r[:type] == type && c[:met][r][:poles].any? } }
+  all.each { |c| c[:served] = c[:transfers].select { |r| r[:type] == type && c[:met][r][:poles].any? } }
   columns.each_with_index do |c, i|
     beside = [columns[i - 1], columns[i + 1]].compact.flat_map { |n| n[:served] } if i.positive?
     beside ||= columns[1][:served]
@@ -714,16 +730,20 @@ def way_along(columns, at, directions, poles)
 end
 
 # A long line's key stops, for a plate that leaves the rest out: both ends, then the stops where
-# most routes meet, ones both ways make first, never two next to each other on the full line.
+# most routes meet, ones both ways make first, never two next to each other on the full line
+# nor one stop twice. Where a line ends in a turning loop back to a stop, that stop is its end.
 KEY_STOPS = 18
 
 def key_columns(columns)
   return columns if columns.length <= KEY_STOPS
 
-  last = columns.length - 1
-  ranked = (1...last).sort_by { |i| [-columns[i][:routes], columns[i][:way] == :both ? 0 : 1, i] }
-  kept = ranked.each_with_object([0, last]) do |i, picks|
-    picks << i if picks.length < KEY_STOPS && picks.none? { |k| (k - i).abs < 2 }
+  both = columns.each_index.select { |i| columns[i][:way] == :both }
+  first, last = [[0, both.first], [columns.length - 1, both.last]].map do |tip, turn|
+    turn && columns[turn][:name] == columns[tip][:name] ? turn : tip
+  end
+  ranked = (first + 1...last).sort_by { |i| [-columns[i][:routes], columns[i][:way] == :both ? 0 : 1, i] }
+  kept = ranked.each_with_object([first, last]) do |i, picks|
+    picks << i if picks.length < KEY_STOPS && picks.none? { |k| (k - i).abs < 2 || columns[k][:name] == columns[i][:name] }
   end
   columns.values_at(*kept.sort)
 end
@@ -731,14 +751,17 @@ end
 # The routes running alongside a line, each unbroken run of shared stops a lane in a slot below
 # it: the line's own kind for a tram or trolleybus, both of those for a bus, where one that only
 # crosses is no lane. Nor is one met only at the terminus. The longest take the slots nearest
-# the line. A stop only one way makes does not break a run, as the other way passes it by.
-def line_lanes(columns, type)
+# the line. A stop only one way makes does not break a run, as the other way passes it by; one
+# of `all` the line's stops that a key stops plate leaves out does, just as if it were drawn.
+def line_lanes(columns, type, all = columns)
   kinds = ELECTRIC.include?(type) ? [type] : ELECTRIC
-  alongside = columns.map { |c| c[:served] || c[:transfers] }
+  used = ->(c) { c[:served] || c[:transfers] }
+  alongside = columns.map(&used)
+  places = columns.map { |c| all.index { |other| other.equal?(c) } }
   routes = alongside.flatten.uniq.select { |r| kinds.include?(r[:type]) }
   lanes = routes.flat_map do |route|
     at = columns.each_index.select { |i| alongside[i].include?(route) }
-    at.slice_when { |a, b| (a + 1...b).any? { |i| columns[i][:way] == :both } }.map { |stops| { route: route, stops: stops } }
+    at.slice_when { |a, b| all[places[a] + 1...places[b]].any? { |c| c[:way] == :both && !used.(c).include?(route) } }.map { |stops| { route: route, stops: stops } }
   end
   ends = [0, columns.length - 1]
   lanes.reject! { |lane| lane[:stops].one? && (kinds == ELECTRIC || ends.include?(lane[:stops].first)) }
@@ -995,7 +1018,7 @@ class App < Sinatra::Base
     type = vehicle_type_of('vehicle_type' => route['type'])
     shown = params['stops'] == 'key' ? key_columns(columns) : columns
     shown.zip(line_stations(shown)) { |c, stations| c[:stations] = stations }
-    lanes = line_lanes(settle_lanes(shown, type), type)
+    lanes = line_lanes(settle_lanes(shown, type, columns), type, columns)
     # Where the line stops one way only, so may a tram or trolleybus alongside: its arrow.
     (ELECTRIC.include?(type) ? lanes : []).each do |lane|
       single = lane[:stops].reject { |i| shown[i][:way] == :both }

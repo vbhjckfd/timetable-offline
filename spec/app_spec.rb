@@ -782,7 +782,7 @@ RSpec.describe App do
       stub_route(7, [route_stop(80, 'Стрийський ринок', 49.8, %w[06:13]), route_stop(27, 'Площа Лема', 49.8043)])
       stops = stub_request(:get, "#{API_BASE}/stops.json").to_return(status: 200, body: [{ 'code' => 27, 'eng_name' => 'Lem square' }].to_json)
       get "/#{STOP_CODE}/schedule"
-      expect(last_response.body).to include('>Lem square<')
+      expect(last_response.body).to include('>Lem Square<')
       expect(last_response.body).not_to include(">#{ENG_NAMES_BY_CODE.fetch(27)}<")
 
       # Old names would stay on the sheet for as long as it is cached.
@@ -1141,6 +1141,40 @@ RSpec.describe App do
       get '/route/T30'
       expect(last_response.body.scan('>Львів-</text>').length).to eq(2)
       expect(last_response.body).to include('>Головний</text>', '>Приміський</text>')
+    end
+
+    it 'keeps the badges of lanes that share the same two stops clear of each other' do
+      names = (22..25).map { |n| "Т#{n}" }
+      stub_all_stops(*[49.80, 49.81].each_with_index.map { |lat, i| { 'code' => 9001 + i, 'eng_name' => '', 'location' => [lat, 24.0], 'routes' => names } })
+      stub_request(:get, "#{API_BASE}/routes.json").to_return(status: 200, body: names.map { |n|
+        { 'short_name' => n.sub('Т', 'Тр'), 'type' => 'trolleybus', 'color' => '#3E9B7D' }
+      }.to_json)
+      # Stops far apart, and as close as they get.
+      close = (0...26).map { |i| line_stop(9001 + i, "Зупинка #{i}.", 49.80 + i * 0.01) }
+      [there, close].each do |line|
+        stub_line(line, line.reverse)
+        get '/route/T30'
+        boxes = (22..25).map do |n|
+          last_response.body[/<image xlink:href="#{Regexp.escape(icon("t#{n}"))}" ([^>]*)>/, 1].scan(/"([-\d.]+)"/).flatten.map(&:to_f)
+        end
+        boxes.combination(2) do |(x, y, size), (x2, y2, size2)|
+          expect(x + size <= x2 + 0.1 || x2 + size2 <= x + 0.1 || y + size <= y2 + 0.1 || y2 + size2 <= y + 0.1).to be(true), "overlap: #{boxes}"
+        end
+        expect(boxes.map { |b| b[2] }.min).to be > 10
+      end
+    end
+
+    it 'keeps station names readable where two stations share a stop beside a third' do
+      close = (0...26).map { |i| line_stop(9100 + i, "Зупинка #{i}.", 49.8399 + i * 0.005) }
+      close[0].merge!('loc' => [49.8399, 23.9951], 'rail_station' => { 'name' => 'Львів-Головний', 'distance' => 100 })
+      close[1]['rail_station'] = { 'name' => 'Львів-Приміський', 'distance' => 100 }
+      stub_line(close, close.reverse)
+      get '/route/T30'
+      sizes = last_response.body.scan(/scale\(([\d.]+)\)">(.*?)\n  <\/g>/m).flat_map do |scale, block|
+        block.scan(/<text y="[\d.]+" font-size="([\d.]+)"/).map { |(size)| size.to_f * scale.to_f }
+      end
+      expect(sizes.length).to be >= 8
+      expect(sizes.min).to be >= 3.9
     end
 
     it 'draws the Town Hall tower under Rynok Square, not under another market' do
