@@ -121,6 +121,7 @@ RSpec.describe App do
         # The first image is the vehicle pictogram.
         expect(drawn[1..2]).to eq([[105, 45, 44], [163, 45, 44]])
         expect(drawn[3]).to eq([105, 105, 50])
+        expect(last_response.body).to include(%(<image xlink:href="#{icon('ico-trolleybus')}" x=))
       end
     end
 
