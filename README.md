@@ -150,7 +150,7 @@ gcloud run services update-traffic timetable-offline --project timetable-252615 
 
 | Path | What's in it |
 |---|---|
-| `app.rb` | The whole application — two routes, layout picking, route-name normalisation |
+| `app.rb` | The whole application — the five drawings' routes, layout picking, route-name normalisation |
 | `views/layout-{3,8,28}.erb` | Sticker templates, one per density |
 | `views/scheme.erb` | The full network map |
 | `views/line.erb` | The in-vehicle line diagram |
