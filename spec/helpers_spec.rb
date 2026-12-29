@@ -587,3 +587,62 @@ RSpec.describe '#line_lanes' do
     expect(lanes(:trol, [[t27], [t22, t27], [t22], [t22]])).to eq([['t22', [1, 2, 3], 0], ['t27', [0, 1], 1]])
   end
 end
+
+# Around Ploshcha Franka, as trams 8, 3, 9 and 4 use it: two stops, one each way.
+RSpec.describe 'the line around a pair of one-way stops' do
+  def route(name, type) = { name: name, type: type, color: '#000000' }
+
+  let(:t3) { route('t3', :tram) }
+  let(:t9) { route('t9', :tram) }
+  let(:t25) { route('t25', :trol) }
+  let(:t24) { route('t24', :trol) }
+
+  # met: { route => [metres, poles at this stop] }
+  def column(name, way, met)
+    met = met.transform_values { |metres, poles| { metres: metres, poles: poles } }
+    { name: name, way: way, met: met, transfers: met.keys, rail: nil }
+  end
+
+  let(:columns) do
+    [
+      column('Соборна', :both, t3 => [0, [74]], t9 => [76, []]),
+      column('Саксаганського', :both, t3 => [0, [36]], t9 => [0, [36]], t24 => [92, []], t25 => [92, []]),
+      column('Площа Франка', :out, t3 => [52, [34, 31]], t9 => [52, [34, 31]], t25 => [58, []]),
+      column('Стрийський ринок', :back, t3 => [118, []], t9 => [118, []], t25 => [33, [81]]),
+      column('Стрийський парк', :both, {})
+    ]
+  end
+
+  it 'runs a lane only where both use the same stop' do
+    lanes = line_lanes(settle_lanes(columns, :tram), :tram)
+    expect(lanes.to_h { |l| [l[:route][:name], l[:stops]] }).to eq('t3' => [0, 1, 2], 't9' => [1, 2])
+    expect(columns[3][:transfers]).to eq([t25])
+  end
+
+  it 'offers a transfer once, where it is nearest, rather than at two blocks side by side' do
+    lanes = line_lanes(settle_lanes(columns, :tram), :tram)
+    blocks = line_blocks(columns, lanes).map { |b| [b[:stops], b[:routes].map { |r| r[:name] }] }
+    expect(blocks).to eq([[[1], ['t24']], [[2, 3], ['t25']]])
+  end
+
+  it 'offers it at the stop served both ways, even if one served one way is nearer' do
+    columns[2][:met].delete(t25)
+    columns[2][:transfers].delete(t25)
+    columns[2][:way] = :both
+    columns[1][:way] = :out
+    columns[0][:met][t24] = { metres: 140, poles: [] }
+    columns[0][:transfers] << t24
+    blocks = line_blocks(columns, line_lanes(settle_lanes(columns, :tram), :tram))
+    expect(blocks.select { |b| b[:routes].include?(t24) }.map { |b| b[:stops] }).to eq([[0]])
+  end
+
+  it 'reads which way another route runs from its own order of stops' do
+    stops = ->(*list) { list.map { |code, name| { 'code' => code, 'name' => name } } }
+    along = [stops.([1, 'Соборна'], [361, 'Площа Франка'], [37, 'Стрийський парк'])]
+    against = [stops.([28, 'Стрийський парк'], [361, 'Площа Франка'], [1, 'Соборна'])]
+    expect(way_along(columns, 2, along, [361])).to eq(:out)
+    expect(way_along(columns, 2, against, [361])).to eq(:back)
+    expect(way_along(columns, 2, along + against, [361])).to eq(:both)
+    expect(way_along(columns, 2, [stops.([361, 'Площа Франка'], [5, 'Деінде'])], [361])).to be_nil
+  end
+end

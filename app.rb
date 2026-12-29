@@ -573,15 +573,82 @@ end
 
 # Trams and trolleybuses to change to at a column's stop, trams first, in number order: those
 # at its own poles and at any pole within LINE_TRANSFER_METRES. Never buses. `running` holds
-# the city's electric routes by badge name.
+# the city's electric routes by badge name. Each comes with how far its nearest pole is and
+# with its poles at this very stop: the column's own, or others of the same name.
 LINE_TRANSFER_METRES = 150
 
-def line_transfers(poles, all_stops, running, own)
-  places = poles.filter_map { |p| p['loc'] }
-  near = all_stops.select { |s| s['location'] && places.any? { |at| metres_between(at, s['location']) <= LINE_TRANSFER_METRES } }
-  names = near.flat_map { |s| Array(s['routes']) } + poles.flat_map { |p| Array(p['transfers']).map { |t| t['route'] } }
-  names = names.map { |n| normalize_route_name(n) }.uniq - [own]
-  names.filter_map { |n| running[n] }.sort_by { |r| [ELECTRIC.index(r[:type]), r[:name][/\d+/].to_i] }
+def line_transfers(column, all_stops, running, own)
+  codes = column[:poles].map { |p| p['code'] }
+  places = column[:poles].filter_map { |p| p['loc'] }
+  met = Hash.new { |h, name| h[name] = { metres: LINE_TRANSFER_METRES, poles: [] } }
+  column[:poles].each do |p|
+    Array(p['transfers']).each { |t| met[normalize_route_name(t['route'])].tap { |m| m[:metres] = 0; m[:poles] |= [p['code']] } }
+  end
+  all_stops.each do |s|
+    metres = places.map { |at| metres_between(at, s['location']) }.min if s['location']
+    next if metres.nil? || metres > LINE_TRANSFER_METRES
+
+    Array(s['routes']).each do |name|
+      m = met[normalize_route_name(name)]
+      m[:metres] = [m[:metres], metres].min
+      m[:poles] |= [s['code']] if codes.include?(s['code']) || s['name'] == column[:name]
+    end
+  end
+  met.filter_map { |name, m| [running[name], m] if running[name] && name != own }
+     .sort_by { |r, _| [ELECTRIC.index(r[:type]), r[:name][/\d+/].to_i] }.to_h
+end
+
+# A tram or trolleybus line runs alongside others of its kind only where they use the same
+# stop, so one that is merely near is a transfer there, and none if the next stop is shared.
+def settle_lanes(columns, type)
+  return columns unless ELECTRIC.include?(type)
+
+  columns.each { |c| c[:served] = c[:transfers].select { |r| r[:type] == type && c[:met][r][:poles].any? } }
+  columns.each_with_index do |c, i|
+    beside = [columns[i - 1], columns[i + 1]].compact.flat_map { |n| n[:served] } if i.positive?
+    beside ||= columns[1][:served]
+    c[:transfers] -= beside.select { |r| r[:type] == type } - c[:served]
+  end
+end
+
+# What stands below the lanes, in blocks: the transfers that are no lane at their stop, with the
+# train station. Neighbouring stops with the very same share a block. A route in two blocks side
+# by side stays in one only: where vehicles stop both ways, and then where it is nearer.
+def line_blocks(columns, lanes)
+  blocks = columns.each_with_index.map do |c, i|
+    { stops: [i], routes: c[:transfers] - lanes.select { |l| l[:stops].include?(i) }.map { |l| l[:route] }, rail: c[:rail], tower: c[:name] == 'Площа Ринок' }
+  end
+  shown = ->(b) { b[:routes].any? || b[:rail] || b[:tower] }
+  blocks = blocks.slice_when { |a, b| !shown.(a) || a[:tower] || b[:tower] || a[:routes] != b[:routes] || a[:rail] != b[:rail] }
+                 .map { |same| same.first.merge(stops: same.flat_map { |b| b[:stops] }) }
+
+  metres = ->(b, route) { b[:stops].map { |i| columns[i][:met][route][:metres] }.min }
+  both_ways = ->(b) { ways = b[:stops].map { |i| columns[i][:way] }; ways.include?(:both) || (%i[out back] - ways).empty? }
+  blocks.flat_map { |b| b[:routes] }.uniq.each do |route|
+    kept = []
+    blocks.select { |b| b[:routes].include?(route) }.sort_by { |b| [both_ways.(b) ? 0 : 1, metres.(b, route)] }.each do |b|
+      beside = kept.any? { |k| both_ways.(k) && (k[:stops].first == b[:stops].last + 1 || b[:stops].first == k[:stops].last + 1) }
+      beside ? b[:routes] -= [route] : kept << b
+    end
+  end
+  blocks.select(&shown)
+end
+
+# Which way a route runs at a stop of the line, :out, :back or :both, by where its next stop
+# (or else the one before) is on the line. `directions` are the route's own, `poles` its poles
+# at the stop; nil when none of its other stops is on the line.
+def way_along(columns, at, directions, poles)
+  names = columns.map { |c| c[:name] }
+  ways = directions.filter_map do |stops|
+    i = stops.index { |s| poles.include?(s['code']) } or next
+    place = ->(list) { list.filter_map { |s| names.index(s['name']) }.find { |k| k != at } }
+    after = place.(stops[(i + 1)..])
+    before = place.(stops[0...i].reverse)
+    next if after.nil? && before.nil?
+
+    (after ? after > at : before < at) ? :out : :back
+  end.uniq
+  ways.length > 1 ? :both : ways.first
 end
 
 # A long line's key stops, for a plate that leaves the rest out: both ends, then the stops where
@@ -605,9 +672,10 @@ end
 # the line. A stop only one way makes does not break a run, as the other way passes it by.
 def line_lanes(columns, type)
   kinds = ELECTRIC.include?(type) ? [type] : ELECTRIC
-  routes = columns.flat_map { |c| c[:transfers] }.uniq.select { |r| kinds.include?(r[:type]) }
+  alongside = columns.map { |c| c[:served] || c[:transfers] }
+  routes = alongside.flatten.uniq.select { |r| kinds.include?(r[:type]) }
   lanes = routes.flat_map do |route|
-    at = columns.each_index.select { |i| columns[i][:transfers].include?(route) }
+    at = columns.each_index.select { |i| alongside[i].include?(route) }
     at.slice_when { |a, b| (a + 1...b).any? { |i| columns[i][:way] == :both } }.map { |stops| { route: route, stops: stops } }
   end
   ends = [0, columns.length - 1]
@@ -846,17 +914,27 @@ class App < Sinatra::Base
     # Trolleybuses are "Тр30" among routes and "Т30" at stops.
     badge = ->(name) { normalize_route_name(name.to_s.sub(/\AТр/, 'Т')) }
     own = badge.(route['route_short_name'])
-    running = all_routes.map { |r| { name: badge.(r['short_name']), type: vehicle_type_of('vehicle_type' => r['type']), color: r['color'] } }
+    running = all_routes.map { |r| { name: badge.(r['short_name']), type: vehicle_type_of('vehicle_type' => r['type']), color: r['color'], id: r['external_id'] } }
                         .select { |r| ELECTRIC.include?(r[:type]) }.to_h { |r| [r[:name], r] }
 
     columns.each do |c|
       c[:name_en] = c[:poles].map { |p| eng_name_for(p['code'], english[p['code']]) }.find { |n| !n.empty? }.to_s
-      c[:transfers] = line_transfers(c[:poles], all_stops, running, own)
+      c[:met] = line_transfers(c, all_stops, running, own)
+      c[:transfers] = c[:met].keys
       c[:rail] = c[:poles].filter_map { |p| p.dig('rail_station', 'name') }.first
       c[:routes] = (c[:poles].flat_map { |p| serving[p['code']] || [] }.map { |n| normalize_route_name(n) } | c[:transfers].map { |r| r[:name] }).length
     end
     type = vehicle_type_of('vehicle_type' => route['type'])
     shown = params['stops'] == 'key' ? key_columns(columns) : columns
+    lanes = line_lanes(settle_lanes(shown, type), type)
+    # Where the line stops one way only, so may a tram or trolleybus alongside: its arrow.
+    (ELECTRIC.include?(type) ? lanes : []).each do |lane|
+      single = lane[:stops].reject { |i| shown[i][:way] == :both }
+      next if single.empty?
+
+      directions = Array(load_route(lane[:route][:id])['stops'])
+      lane[:ways] = single.to_h { |i| [i, way_along(columns, columns.index(shown[i]), directions, shown[i][:met][lane[:route]][:poles])] }
+    end
     length = params['length'].to_i
     length = LINE_MARGINS + LINE_PITCH * (shown.length - 1) unless length.positive?
     cache_at_edge
@@ -867,7 +945,7 @@ class App < Sinatra::Base
       type: type,
       badge: own,
       columns: shown,
-      lanes: line_lanes(shown, type),
+      lanes: lanes,
       partial: shown.length < columns.length,
       length: length.clamp(710, 3000),
       qrcode: qr_svg('')
