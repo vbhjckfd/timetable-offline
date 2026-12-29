@@ -258,6 +258,44 @@ RSpec.describe App do
         expect(last_response.body).to include('Центр')
       end
     end
+
+    context 'stop name in the top left corner' do
+      # The printed name and its size in mm on the 500 mm wide plate.
+      def printed_name(name)
+        stub_stop(body: valid_body(name: name))
+        get "/#{STOP_CODE}"
+        size, text = last_response.body.match(%r{<g class="header">\s*<text [^>]*font-size="([\d.]+)"[^>]*>([^<]*)</text>}).captures
+        [text, (size.to_f * 500 / 5906).round(1)]
+      end
+
+      it 'prints the name' do
+        expect(printed_name('Площа Ринок')).to eq(['Площа Ринок', 28.0])
+      end
+
+      it 'cuts the village off' do
+        expect(printed_name('Сороки-Львівські, Озеро')).to eq(['Озеро', 28.0])
+        expect(printed_name('Малі Підліски, Школа')).to eq(['Школа', 28.0])
+        expect(printed_name('Зарудці, Біля Озимка')).to eq(['Біля Озимка', 28.0])
+        expect(printed_name('Збиранка, Цех')).to eq(['Цех', 28.0])
+        expect(printed_name('Ситихів, Народний дім')).to eq(['Народний дім', 28.0])
+        expect(printed_name('Великий Дорошів, поворот на Зашків')).to eq(['Поворот на Зашків', 28.0])
+      end
+
+      it 'keeps a comma that does not follow a village' do
+        expect(printed_name('Віри, Надії, Любові')).to eq(['Віри, Надії, Любові', 28.0])
+      end
+
+      it 'uses the short name only when the full one does not fit' do
+        expect(printed_name('Лікувально-діагностичний центр "Виговського"')).to eq(['ЛДЦ &quot;Виговського&quot;', 28.0])
+        expect(printed_name('Католицький університет')).to eq(['Католицький університет', 28.0])
+      end
+
+      it 'shrinks a long name that has no short one' do
+        text, size = printed_name('Дуже довга назва зупинки, якої ще немає в місті')
+        expect(text).to eq('Дуже довга назва зупинки, якої ще немає в місті')
+        expect(size).to be_between(15, 25)
+      end
+    end
   end
 
   # ── ?add / ?remove ──────────────────────────────────────────────────────────

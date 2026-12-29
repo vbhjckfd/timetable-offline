@@ -94,7 +94,7 @@ There is no database and no build step. Fonts are base64-embedded into the SVG, 
 | `layout-8` | one type, ≤8 routes; or two types, ≤4 per type | 2 rows of 4 |
 | `layout-28` | everything else | 7 columns × 4 rows |
 
-Badge sizes and positions follow the city's sign guide ("Керівництво з дизайну табличок", 2023): `sign_mm` turns its millimetres into drawing units. Trolleybus badges are smaller than bus and tram ones there.
+Badge sizes and positions follow the city's sign guide ("Керівництво з дизайну табличок", 2023): `sign_mm` turns its millimetres into drawing units. Trolleybus badges are smaller than bus and tram ones there. The stop name goes in the top left corner without its village; one too long for the line is printed short (`SHORT_NAMES`) or shrunk, and `layout-8` and `layout-28` sit lower than the guide to clear it.
 
 Beyond `layout-28`'s grid the icons would collide with the QR block, so indexes are clamped rather than allowed to run off the canvas.
 

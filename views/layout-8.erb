@@ -31,7 +31,8 @@ viewBox="0 0 5906 4134.2"
 
  <%= erb :header, :locals => {data: data} %>
 
- <g transform="translate(0, 0)">
+ <%# Moved down to clear the stop name. %>
+ <g transform="translate(0, <%= sign_mm(10) %>)">
 
   <%# One row per vehicle type, electric transport first; a single type wraps onto the second row. %>
   <% %i[tram trol bus night].select { |type| transfers[type] }.each_with_index do |type, row| %>

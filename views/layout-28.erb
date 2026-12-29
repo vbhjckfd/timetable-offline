@@ -33,7 +33,8 @@
 
  <%= erb :header, :locals => {data: data} %>
 
- <g transform="translate(0, 0)">
+ <%# Moved down to clear the stop name. %>
+ <g transform="translate(0, <%= sign_mm(20) %>)">
 
  <% let_transport = transfers[:tram] || transfers[:trol] %>
  <% xs = [1240.26, 1919.45, 2598.64, 3278.65, 3957.84, 4637.03, 5315.4] %>

@@ -36,6 +36,13 @@ def roadua_width(text, size)
   text.to_s.each_char.sum { |c| ROADUA_ADVANCES.fetch(c, 500) } * size / 1000.0
 end
 
+# The sign's stop name is set in MyriadPro Semibold, measured the same way.
+MYRIAD_ADVANCES = JSON.parse(File.read(File.join(__dir__, 'public/fonts/MyriadPro/MyriadPro-Semibold.json'))).freeze
+
+def myriad_width(text, size)
+  text.to_s.each_char.sum { |c| MYRIAD_ADVANCES.fetch(c, 600) } * size / 1000.0
+end
+
 # The API is the source of truth for English names: it covers more stops than
 # eng_names.rb and is kept current (e.g. stop 27 is "Lem Square" upstream, still
 # "Sakharova" in the table). The table is only a fallback for stops the API has
@@ -95,6 +102,17 @@ end
 # The city's sign guide gives sizes in mm on a 500 mm wide plate, drawn 5906 px wide.
 def sign_mm(length)
   length * 5906 / 500.0
+end
+
+# The stop name in a sign's top left corner, one line between the margins: a name too long
+# for it is printed short if it has a short form, and shrunk if it still does not fit.
+SIGN_NAME_SIZE = sign_mm(28)
+SIGN_NAME_WIDTH = sign_mm(447)
+
+def sign_name(name)
+  name = short_name(name) if myriad_width(name, SIGN_NAME_SIZE) > SIGN_NAME_WIDTH
+  width = [myriad_width(name, SIGN_NAME_SIZE), SIGN_NAME_WIDTH].max
+  { text: name, size: SIGN_NAME_SIZE * SIGN_NAME_WIDTH / width }
 end
 
 def detect_layout(transfers)
@@ -406,7 +424,8 @@ SUBURB_PREFIXES = [
   'Винники, ', 'Винники. ', 'Дубляни, ', 'Брюховичі, ', 'Брюховичі. ', 'Великий Дорошів, ',
   'Підрясне, ', 'Рясне-Руське, ', 'Воля Гамулецька, ', 'Гряда, ', 'Завадів, ', 'Зашків, ',
   'Малехів, ', 'Лисиничі, ', 'Підбірці, ', 'Великі Грибовичі, ', 'Малі грибовичі, ',
-  'Малі Грибовичі, ', 'Муроване, ', 'Рудно, ', 'Рудне, '
+  'Малі Грибовичі, ', 'Муроване, ', 'Рудно, ', 'Рудне, ',
+  'Зарудці, ', 'Збиранка, ', 'Малі Підліски, ', 'Ситихів, ', 'Сороки-Львівські, '
 ].freeze
 
 def suburb?(name)
