@@ -600,7 +600,7 @@ RSpec.describe 'the line around a pair of one-way stops' do
   # met: { route => [metres, poles at this stop] }
   def column(name, way, met)
     met = met.transform_values { |metres, poles| { metres: metres, poles: poles } }
-    { name: name, way: way, met: met, transfers: met.keys, rail: nil }
+    { name: name, way: way, met: met, transfers: met.keys }
   end
 
   let(:columns) do

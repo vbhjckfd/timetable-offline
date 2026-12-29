@@ -774,6 +774,22 @@ RSpec.describe App do
     before do
       stub_stop(body: valid_body(transfers: transfers))
       stub_closest([])
+      stub_request(:get, "#{API_BASE}/stops.json").to_return(status: 200, body: '[]')
+    end
+
+    # eng_names.rb has stop 27 under an old name; the API's list of stops wins.
+    it 'lists the stops ahead under their current English names' do
+      stub_route(7, [route_stop(80, 'Стрийський ринок', 49.8, %w[06:13]), route_stop(27, 'Площа Лема', 49.8043)])
+      stops = stub_request(:get, "#{API_BASE}/stops.json").to_return(status: 200, body: [{ 'code' => 27, 'eng_name' => 'Lem square' }].to_json)
+      get "/#{STOP_CODE}/schedule"
+      expect(last_response.body).to include('>Lem square<')
+      expect(last_response.body).not_to include(">#{ENG_NAMES_BY_CODE.fetch(27)}<")
+
+      # Old names would stay on the sheet for as long as it is cached.
+      remove_request_stub(stops)
+      stub_request(:get, "#{API_BASE}/stops.json").to_return(status: 500)
+      get "/#{STOP_CODE}/schedule"
+      expect(last_response.status).to eq(503)
     end
 
     it 'renders departures and minutes to the next stop' do
@@ -1090,6 +1106,24 @@ RSpec.describe App do
       stub_line(there, there.reverse)
       get '/route/T30'
       expect(last_response.body).to include('>ЛДЦ &quot;Сихів&quot;<', '>Sykhiv Diagnostic Centre<')
+    end
+
+    it 'names a bus station at the nearest stop within a walk, and no other' do
+      # Bus station 6 is about 260 m from the last stop and 1 km from the one before.
+      there[1]['loc'] = [49.8361, 24.0580]
+      there[2]['loc'] = [49.835491, 24.068231]
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body.scan('>Автостанція №6<').length).to eq(1)
+      expect(last_response.body).to include('>Bus station #6<', icon('ico-bus-station'))
+      expect(last_response.body.scan(icon('ico-bus-station')).length).to eq(1)
+    end
+
+    it 'names a train station in both languages' do
+      there[1]['rail_station'] = { 'name' => 'Персенківка', 'distance' => 255 }
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body).to include('>Персенківка<', '>Persenkivka<')
     end
 
     it 'names a station that shares its name with the stop' do

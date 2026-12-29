@@ -95,6 +95,8 @@ SHORT_NAMES = {
   'Likuvalno-diahnostychnyi tsentr "Levandivka"' => 'Levandivka Diagnostic Centre',
   'Likuvalno-diahnostychnyi tsentr "Sykhiv"' => 'Sykhiv Diagnostic Centre',
   'Likuvalno-diahnostychnyi tsentr Sykhiv' => 'Sykhiv Diagnostic Centre',
+  'Avtostantsiia #4' => 'Bus station #4',
+  'Avtostantsiia Zakhidna' => 'Zakhidna Bus station',
   'Koledzh informatsiinykh tekhnolohii' => 'IT College',
   'Rebilitatsiinyi tsentr Nezlamni' => 'Nezlamni Centre',
   'Shevchenkivskyi district administration' => 'Shevchenkivskyi district admin.',
@@ -604,6 +606,60 @@ def line_transfers(column, all_stops, running, own)
      .sort_by { |r, _| [ELECTRIC.index(r[:type]), r[:name][/\d+/].to_i] }.to_h
 end
 
+# The city's bus stations, which the API does not list: places from OpenStreetMap, names as on
+# the stops beside them. The one by the railway station is named as on the city's tram plate 1.
+BUS_STATIONS = [
+  { name: 'Автовокзал', name_en: 'Main Bus station', loc: [49.786753, 24.016223] },
+  { name: 'Автостанція №2', name_en: 'Bus station #2', loc: [49.863965, 24.051646] },
+  { name: 'Автостанція №4', name_en: 'Bus station #4', loc: [49.851211, 23.991396] },
+  { name: 'Автостанція №5', name_en: 'Bus station #5', loc: [49.807219, 24.061264] },
+  { name: 'Автостанція №6', name_en: 'Bus station #6', loc: [49.835853, 24.071894] },
+  { name: 'Автостанція Західна', name_en: 'Zakhidna Bus station', loc: [49.821053, 23.920310] },
+  { name: 'Автовокзал Двірцевий', name_en: 'Dvirtsevyi Bus station', loc: [49.840386, 23.995709] }
+].freeze
+
+# As far as tram 2's last stop is from bus station 6, which the city's plate shows there.
+BUS_STATION_METRES = 300
+
+# The API names train stations in Ukrainian only.
+RAIL_STATIONS_EN = {
+  'Львів-Головний' => 'Lviv-Holovnyi',
+  'Львів-Приміський' => 'Lviv-Prymiskyi',
+  'Підзамче' => 'Pidzamche',
+  'Клепарів' => 'Klepariv',
+  'Батарівка' => 'Batarivka',
+  'Рясне' => 'Riasne',
+  'Брюховичі' => 'Briukhovychi',
+  'Городоцька' => 'Horodotska',
+  '5-й Парк' => '5th Park',
+  'Скнилів' => 'Sknyliv',
+  'Рудне' => 'Rudne',
+  'Коновальця' => 'Konovaltsia',
+  'Персенківка' => 'Persenkivka',
+  'Зубрівська' => 'Zubrivska',
+  'Сихів' => 'Sykhiv',
+  'Зимна Вода' => 'Zymna Voda',
+  'Зашків' => 'Zashkiv',
+  'Завадів' => 'Zavadiv',
+  'Підбірці' => 'Pidbirtsi',
+  'Дубляни-Львівські' => 'Dubliany-Lvivski'
+}.freeze
+
+# The train and bus stations to change to at each of a line's columns: the train station the
+# API gives the stop, and each bus station at the line's nearest stop within a walk.
+def line_stations(columns)
+  stations = columns.map do |c|
+    rail = c[:poles].filter_map { |p| p.dig('rail_station', 'name') }.first
+    rail ? [{ kind: :rail, name: rail, name_en: RAIL_STATIONS_EN[rail].to_s }] : []
+  end
+  BUS_STATIONS.each do |station|
+    metres = columns.map { |c| c[:poles].filter_map { |p| metres_between(station[:loc], p['loc']) if p['loc'] }.min || Float::INFINITY }
+    at = metres.each_index.min_by { |i| metres[i] }
+    stations[at] << { kind: :bus, name: station[:name], name_en: station[:name_en] } if metres[at] <= BUS_STATION_METRES
+  end
+  stations
+end
+
 # A tram or trolleybus line runs alongside others of its kind only where they use the same
 # stop, so one that is merely near is a transfer there, and none if the next stop is shared.
 def settle_lanes(columns, type)
@@ -622,10 +678,10 @@ end
 # by side stays in one only: where vehicles stop both ways, and then where it is nearer.
 def line_blocks(columns, lanes)
   blocks = columns.each_with_index.map do |c, i|
-    { stops: [i], routes: c[:transfers] - lanes.select { |l| l[:stops].include?(i) }.map { |l| l[:route] }, rail: c[:rail], tower: c[:name] == 'Площа Ринок' }
+    { stops: [i], routes: c[:transfers] - lanes.select { |l| l[:stops].include?(i) }.map { |l| l[:route] }, stations: c[:stations].to_a, tower: c[:name] == 'Площа Ринок' }
   end
-  shown = ->(b) { b[:routes].any? || b[:rail] || b[:tower] }
-  blocks = blocks.slice_when { |a, b| !shown.(a) || a[:tower] || b[:tower] || a[:routes] != b[:routes] || a[:rail] != b[:rail] }
+  shown = ->(b) { b[:routes].any? || b[:stations].any? || b[:tower] }
+  blocks = blocks.slice_when { |a, b| !shown.(a) || a[:tower] || b[:tower] || a[:routes] != b[:routes] || a[:stations] != b[:stations] }
                  .map { |same| same.first.merge(stops: same.flat_map { |b| b[:stops] }) }
 
   metres = ->(b, route) { b[:stops].map { |i| columns[i][:met][route][:metres] }.min }
@@ -807,6 +863,14 @@ class App < Sinatra::Base
       nil
     end
 
+    # Every stop or every route the API knows: 'stops' or 'routes'.
+    def load_list(name)
+      response = api_get("/#{name}.json")
+      halt 503, 'Сервіс тимчасово недоступний' unless response.success?
+
+      parse_api_json(response)
+    end
+
     def load_route(route_id)
       response = api_get("/routes/static/#{ERB::Util.url_encode(route_id)}")
       halt 404, 'Немає такого маршруту' if response.status == 404
@@ -891,6 +955,9 @@ class App < Sinatra::Base
     end
 
     data['name_en'] = eng_name_for(stop_code, data['eng_name'])
+    # A route's stops come without English names; the list of all stops has them.
+    english = load_list('stops').to_h { |s| [s['code'], s['eng_name']] }
+    sheet[:next_stops].each { |s| s['name_en'] = eng_name_for(s['code'], english[s['code']]) unless s['gap'] }
 
     erb :schedule,
     :locals => { data: data, sheet: sheet },
@@ -910,11 +977,7 @@ class App < Sinatra::Base
     halt 404, 'Немає такого маршруту' if columns.length < 2
 
     # The lists with every pole's place and current English name, and every route's colour.
-    all_stops, all_routes = %w[stops routes].map do |list|
-      response = api_get("/#{list}.json")
-      halt 503, 'Сервіс тимчасово недоступний' unless response.success?
-      parse_api_json(response)
-    end
+    all_stops, all_routes = %w[stops routes].map { |list| load_list(list) }
     english = all_stops.to_h { |s| [s['code'], s['eng_name']] }
     serving = all_stops.to_h { |s| [s['code'], Array(s['routes'])] }
     # Trolleybuses are "Тр30" among routes and "Т30" at stops.
@@ -927,11 +990,11 @@ class App < Sinatra::Base
       c[:name_en] = c[:poles].map { |p| eng_name_for(p['code'], english[p['code']]) }.find { |n| !n.empty? }.to_s
       c[:met] = line_transfers(c, all_stops, running, own)
       c[:transfers] = c[:met].keys
-      c[:rail] = c[:poles].filter_map { |p| p.dig('rail_station', 'name') }.first
       c[:routes] = (c[:poles].flat_map { |p| serving[p['code']] || [] }.map { |n| normalize_route_name(n) } | c[:transfers].map { |r| r[:name] }).length
     end
     type = vehicle_type_of('vehicle_type' => route['type'])
     shown = params['stops'] == 'key' ? key_columns(columns) : columns
+    shown.zip(line_stations(shown)) { |c, stations| c[:stations] = stations }
     lanes = line_lanes(settle_lanes(shown, type), type)
     # Where the line stops one way only, so may a tram or trolleybus alongside: its arrow.
     (ELECTRIC.include?(type) ? lanes : []).each do |lane|
