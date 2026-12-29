@@ -1084,6 +1084,14 @@ RSpec.describe App do
       expect(last_response.body.scan('class="tie"').length).to eq(2)
     end
 
+    it 'shortens a long name in both languages' do
+      there[1]['name'] = 'Лікувально-діагностичний центр "Сихів"'
+      stub_all_stops({ 'code' => 9002, 'eng_name' => 'Likuvalno-diahnostychnyi tsentr "Sykhiv"', 'location' => [49.81, 24.0], 'routes' => ['Т30'] })
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body).to include('>ЛДЦ &quot;Сихів&quot;<', '>Sykhiv Diagnostic Centre<')
+    end
+
     it 'names a station that shares its name with the stop' do
       there[1].merge!('name' => 'Зубрівська', 'rail_station' => { 'name' => 'Зубрівська', 'distance' => 100 })
       stub_line(there, there.reverse)
