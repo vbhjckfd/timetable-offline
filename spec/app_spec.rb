@@ -1060,6 +1060,77 @@ RSpec.describe App do
       expect(last_response.body).to include('>Коновальця</text>')
     end
 
+    it 'ties transfers to their stop with a dotted line when lanes push them far below it' do
+      ties = -> { last_response.body.scan('class="tie"').length }
+      tram = { 'code' => 1, 'eng_name' => '', 'location' => [49.82, 24.0], 'routes' => ['Т02'] }
+      stub_line(there, there.reverse)
+      stub_all_stops(tram)
+      get '/route/T30'
+      expect(ties.call).to eq(0)
+
+      stub_all_stops(tram, { 'code' => 2, 'eng_name' => '', 'location' => [49.80, 24.0], 'routes' => ['Т22'] },
+                     { 'code' => 3, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => ['Т22'] })
+      get '/route/T30'
+      expect(ties.call).to eq(1)
+    end
+
+    it 'joins neighbouring stops with the same transfers, and only those' do
+      tram = ->(code, lat, *routes) { { 'code' => code, 'eng_name' => '', 'location' => [lat, 24.0], 'routes' => routes } }
+      stub_line(there, there.reverse)
+      stub_all_stops(tram.(1, 49.80, 'Т02'), tram.(2, 49.81, 'Т02'), tram.(3, 49.82, 'Т02', 'Т09'))
+      get '/route/T30'
+      expect(last_response.body.scan(icon('t2')).length).to eq(2)
+      expect(last_response.body.scan(icon('t9')).length).to eq(1)
+      expect(last_response.body.scan('class="tie"').length).to eq(2)
+    end
+
+    it 'names a station that shares its name with the stop' do
+      there[1].merge!('name' => 'Зубрівська', 'rail_station' => { 'name' => 'Зубрівська', 'distance' => 100 })
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body.scan('>Зубрівська</text>').length).to eq(2)
+    end
+
+    it 'breaks a long station name in two where stops stand close' do
+      close = (0...24).map { |i| line_stop(9100 + i, "Зупинка #{i}.", 49.70 + i * 0.005) }
+      close[4]['rail_station'] = { 'name' => 'Львів-Головний', 'distance' => 100 }
+      close[5]['rail_station'] = { 'name' => 'Львів-Приміський', 'distance' => 100 }
+      stub_line(close, close.reverse)
+      get '/route/T30'
+      expect(last_response.body.scan('>Львів-</text>').length).to eq(2)
+      expect(last_response.body).to include('>Головний</text>', '>Приміський</text>')
+    end
+
+    it 'draws the Town Hall tower under Rynok Square, not under another market' do
+      there[1]['name'] = 'Площа Старий Ринок'
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body).not_to include('class="tower"')
+
+      there[1]['name'] = 'Площа Ринок'
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body.scan('class="tower"').length).to eq(1)
+    end
+
+    it "credits the city service centre and the designer of the city's plates" do
+      stub_line(there, there.reverse)
+      get '/route/T30'
+      expect(last_response.body.scan(icon('plate-credits')).length).to eq(1)
+      expect(last_response.body).to include('© Єгор Каліберда, 2025')
+    end
+
+    it 'moves the credits aside when transfers stand in their place' do
+      stub_line(there, there.reverse)
+      place = -> { last_response.body[/class="credits" transform="translate\(([\d.]+)/, 1].to_f }
+      get '/route/T30'
+      expect(place.call).to eq(585.5)
+
+      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => [49.82, 24.0], 'routes' => %w[Т02 Т09 Т22] })
+      get '/route/T30'
+      expect(place.call).to be < 585.5
+    end
+
     it 'marks a stop served one way only with an arrow' do
       stub_line(there, there.reverse)
       get '/route/T30'
