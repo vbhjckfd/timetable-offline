@@ -36,6 +36,9 @@ def roadua_width(text, size)
   text.to_s.each_char.sum { |c| ROADUA_ADVANCES.fetch(c, 500) } * size / 1000.0
 end
 
+# The line diagram is set in MyriadPro Regular, like the city's plates.
+MYRIAD_REGULAR_OTF = Base64.strict_encode64(File.binread(File.join(__dir__, 'public/fonts/MyriadPro/MyriadPro-Regular.otf'))).freeze
+
 # The sign's stop name is set in MyriadPro Semibold, measured the same way.
 MYRIAD_ADVANCES = JSON.parse(File.read(File.join(__dir__, 'public/fonts/MyriadPro/MyriadPro-Semibold.json'))).freeze
 
@@ -523,8 +526,7 @@ def other_electric(route, transfers, laned = [])
 end
 
 # A route's two directions as one line, left to right: a column per stop, on `way` :both, :out
-# or :back. Where the two use different stops the line splits (`split`) and the columns take
-# turns; a stop only one of them makes, with no counterpart, stays on the single line.
+# or :back. Where the two use different stops the columns take turns.
 def line_columns(directions)
   out, back = [Array(directions[0]), Array(directions[1]).reverse].map do |stops|
     # A terminus often has an arrival and a departure pole under one name.
@@ -535,10 +537,9 @@ def line_columns(directions)
   i = j = 0
   [*common_stops(out.map { |s| s[:name] }, back.map { |s| s[:name] }), [out.length, back.length]].each do |to_i, to_j|
     ahead = { out: out[i...to_i], back: back[j...to_j] }
-    split = ahead.values.none?(&:empty?)
-    turns = ahead.flat_map { |way, stops| stops.each_with_index.map { |s, k| [(k + 0.5) / stops.length, s.merge(way: way, split: split)] } }
+    turns = ahead.flat_map { |way, stops| stops.each_with_index.map { |s, k| [(k + 0.5) / stops.length, s.merge(way: way)] } }
     columns.concat(turns.sort_by.with_index { |(at, _), k| [at, k] }.map(&:last))
-    columns << out[to_i].merge(poles: out[to_i][:poles] + back[to_j][:poles], way: :both, split: false) if to_i < out.length
+    columns << out[to_i].merge(poles: out[to_i][:poles] + back[to_j][:poles], way: :both) if to_i < out.length
     i = to_i + 1
     j = to_j + 1
   end
@@ -570,16 +571,40 @@ def common_stops(a, b)
   pairs
 end
 
-# Trams and trolleybuses to change to at a column's stop, as badge names in number order: those
-# at its own poles and at any pole within LINE_TRANSFER_METRES. Never buses.
+# Trams and trolleybuses to change to at a column's stop, trams first, in number order: those
+# at its own poles and at any pole within LINE_TRANSFER_METRES. Never buses. `running` holds
+# the city's electric routes by badge name.
 LINE_TRANSFER_METRES = 150
 
-def line_transfers(poles, all_stops, own)
+def line_transfers(poles, all_stops, running, own)
   places = poles.filter_map { |p| p['loc'] }
   near = all_stops.select { |s| s['location'] && places.any? { |at| metres_between(at, s['location']) <= LINE_TRANSFER_METRES } }
-  names = near.flat_map { |s| Array(s['routes']) }.grep(/\A[ТT]/) +
-          poles.flat_map { |p| Array(p['transfers']) }.select { |t| ELECTRIC_TYPES.include?(t['vehicle_type']) }.map { |t| t['route'] }
-  (names.map { |n| normalize_route_name(n) }.uniq - [own]).sort_by { |n| [n[/\d+/].to_i, n] }
+  names = near.flat_map { |s| Array(s['routes']) } + poles.flat_map { |p| Array(p['transfers']).map { |t| t['route'] } }
+  names = names.map { |n| normalize_route_name(n) }.uniq - [own]
+  names.filter_map { |n| running[n] }.sort_by { |r| [ELECTRIC.index(r[:type]), r[:name][/\d+/].to_i] }
+end
+
+# The routes running alongside a line, each unbroken run of shared stops a lane in a slot below
+# it: the line's own kind for a tram or trolleybus, both of those for a bus, where one that only
+# crosses is no lane. Nor is one met only at the terminus. The longest take the slots nearest
+# the line. A stop only one way makes does not break a run, as the other way passes it by.
+def line_lanes(columns, type)
+  kinds = ELECTRIC.include?(type) ? [type] : ELECTRIC
+  routes = columns.flat_map { |c| c[:transfers] }.uniq.select { |r| kinds.include?(r[:type]) }
+  lanes = routes.flat_map do |route|
+    at = columns.each_index.select { |i| columns[i][:transfers].include?(route) }
+    at.slice_when { |a, b| (a + 1...b).any? { |i| columns[i][:way] == :both } }.map { |stops| { route: route, stops: stops } }
+  end
+  ends = [0, columns.length - 1]
+  lanes.reject! { |lane| lane[:stops].one? && (kinds == ELECTRIC || ends.include?(lane[:stops].first)) }
+
+  slots = []
+  lanes.sort_by { |lane| [lane[:stops].first - lane[:stops].last, lane[:stops].first, lane[:route][:name]] }.each do |lane|
+    first, last = lane[:stops].minmax
+    # Lanes overhang their end stops, so two in one slot need a stop's gap between them.
+    lane[:slot] = slots.index { |taken| taken.all? { |a, b| last + 1 < a || first > b + 1 } } || slots.length
+    (slots[lane[:slot]] ||= []) << [first, last]
+  end
 end
 
 class App < Sinatra::Base
@@ -783,31 +808,45 @@ class App < Sinatra::Base
     content_type: 'image/svg+xml'
   end
 
-  # The line diagram for inside the vehicle: every stop of a route, both ways on one line,
-  # with tram, trolleybus and train transfers. ?length= is the plate's length in mm.
+  # The line diagram for inside the vehicle, in the style of the city's tram plates: every stop
+  # of a route, both ways on one line, with the trams, trolleybuses and trains to change to.
+  # ?length= is the plate's length in mm.
   get '/route/:name' do
     route = load_route(params['name'])
     columns = line_columns(Array(route['stops']))
     halt 404, 'Немає такого маршруту' if columns.length < 2
 
-    # The one list with every pole's place and current English name.
-    response = api_get('/stops.json')
-    halt 503, 'Сервіс тимчасово недоступний' unless response.success?
-    all_stops = parse_api_json(response)
+    # The lists with every pole's place and current English name, and every route's colour.
+    all_stops, all_routes = %w[stops routes].map do |list|
+      response = api_get("/#{list}.json")
+      halt 503, 'Сервіс тимчасово недоступний' unless response.success?
+      parse_api_json(response)
+    end
     english = all_stops.to_h { |s| [s['code'], s['eng_name']] }
-    # Trolleybuses are "Тр30" here and "Т30" everywhere else.
-    own = normalize_route_name(route['route_short_name'].to_s.sub(/\AТр/, 'Т'))
-    electric = all_stops.select { |s| Array(s['routes']).any? { |r| r.start_with?('Т', 'T') } }
+    # Trolleybuses are "Тр30" among routes and "Т30" at stops.
+    badge = ->(name) { normalize_route_name(name.to_s.sub(/\AТр/, 'Т')) }
+    own = badge.(route['route_short_name'])
+    running = all_routes.map { |r| { name: badge.(r['short_name']), type: vehicle_type_of('vehicle_type' => r['type']), color: r['color'] } }
+                        .select { |r| ELECTRIC.include?(r[:type]) }.to_h { |r| [r[:name], r] }
 
     columns.each do |c|
       c[:name_en] = c[:poles].map { |p| eng_name_for(p['code'], english[p['code']]) }.find { |n| !n.empty? }.to_s
-      c[:transfers] = line_transfers(c[:poles], electric, own)
+      c[:transfers] = line_transfers(c[:poles], all_stops, running, own)
       c[:rail] = c[:poles].filter_map { |p| p.dig('rail_station', 'name') }.first
     end
+    type = vehicle_type_of('vehicle_type' => route['type'])
     cache_at_edge
 
     erb :line,
-    :locals => { route: route, badge: own, columns: columns, length: params['length'].to_i.clamp(1000, 3000), qrcode: qr_svg('') },
+    :locals => {
+      color: route['color'] || '#0E4F95',
+      type: type,
+      badge: own,
+      columns: columns,
+      lanes: line_lanes(columns, type),
+      length: params['length'].to_i.clamp(710, 3000),
+      qrcode: qr_svg('')
+    },
     content_type: 'image/svg+xml'
   end
 

@@ -959,22 +959,31 @@ RSpec.describe App do
 
     let(:there) { [line_stop(9001, 'Початок', 49.80), line_stop(9002, 'Середина', 49.81), line_stop(9003, 'Кінець', 49.82)] }
 
-    before { stub_all_stops({ 'code' => 9002, 'eng_name' => 'Middle', 'location' => [49.81, 24.0], 'routes' => ['Т30'] }) }
+    before do
+      stub_all_stops({ 'code' => 9002, 'eng_name' => 'Middle', 'location' => [49.81, 24.0], 'routes' => ['Т30'] })
+      stub_request(:get, "#{API_BASE}/routes.json").to_return(status: 200, body: [
+        { 'short_name' => 'Т02', 'type' => 'tram', 'color' => '#93573D' },
+        { 'short_name' => 'Т09', 'type' => 'tram', 'color' => '#26602C' },
+        { 'short_name' => 'Тр22', 'type' => 'trolleybus', 'color' => '#3E9B7D' },
+        { 'short_name' => 'Тр30', 'type' => 'trolleybus', 'color' => '#EF88AA' },
+        { 'short_name' => 'А46', 'type' => 'bus', 'color' => '#0E4F95' }
+      ].to_json)
+    end
 
-    it 'draws the route badge, both ends and every stop in both languages' do
+    it 'draws the route badge and every stop in both languages' do
       stub_line(there, there.reverse)
       get '/route/T30'
       expect(last_response.status).to eq(200)
       expect(last_response.content_type).to include('image/svg+xml')
       expect(last_response.headers['Cache-Tag']).to eq('short,svg')
-      expect(last_response.body).to include(icon('t30'), 'Тролейбус', 'Початок – Кінець', '>Середина<', '>Middle<')
+      expect(last_response.body).to include(icon('t30'), '>Початок<', '>Середина<', '>Middle<', '>Кінець<')
     end
 
-    it 'is 1000 mm long, or as long as ?length= asks within reason' do
+    it 'is 710 mm long like the city plates, or as long as ?length= asks within reason' do
       stub_line(there, there.reverse)
-      { '' => 1000, '?length=1500' => 1500, '?length=junk' => 1000, '?length=99999' => 3000 }.each do |query, mm|
+      { '' => 710, '?length=1500' => 1500, '?length=junk' => 710, '?length=99999' => 3000 }.each do |query, mm|
         get "/route/T30#{query}"
-        expect(last_response.body).to include(%(width="#{mm}mm" height="260mm" viewBox="0 0 #{mm} 260"))
+        expect(last_response.body).to include(%(width="#{mm}mm" height="230mm" viewBox="0 0 #{mm} 230"))
       end
     end
 
@@ -989,11 +998,13 @@ RSpec.describe App do
       expect(last_response.body.scan(icon('t30')).length).to eq(1)
     end
 
-    it 'circles a stop with three or more transfers, even one served one way only' do
-      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => %w[Т01 Т02 Т09] })
-      stub_line(there, [there[2], there[0]])
+    it 'runs a route of the same kind alongside, with its badge once' do
+      stub_all_stops({ 'code' => 1, 'eng_name' => '', 'location' => [49.80, 24.0], 'routes' => ['Т22'] },
+                     { 'code' => 2, 'eng_name' => '', 'location' => [49.81, 24.0], 'routes' => ['Т22'] })
+      stub_line(there, there.reverse)
       get '/route/T30'
-      expect(last_response.body.scan('<circle').length).to eq(1)
+      expect(last_response.body.scan(/class="lane"[^>]*stroke="#3E9B7D"/).length).to eq(1)
+      expect(last_response.body.scan(icon('t22')).length).to eq(1)
     end
 
     it 'still draws when the API has a stop without a location' do
@@ -1011,14 +1022,14 @@ RSpec.describe App do
       expect(last_response.body).to include('>Коновальця</text>')
     end
 
-    it 'splits the line only where the two ways use different stops' do
+    it 'marks a stop served one way only with an arrow' do
       stub_line(there, there.reverse)
       get '/route/T30'
-      expect(last_response.body.scan('<polyline').length).to eq(1)
+      expect(last_response.body).not_to include('class="way"')
 
       stub_line(there, [there[2], line_stop(9004, 'Інша', 49.81), there[0]])
       get '/route/T30'
-      expect(last_response.body.scan('<polyline').length).to eq(4)
+      expect(last_response.body.scan('class="way"').length).to eq(2)
       expect(last_response.body).to include('>Середина<', '>Інша<')
     end
 
@@ -1026,7 +1037,7 @@ RSpec.describe App do
       stub_line(there, [there[2], there[1], line_stop(9004, 'Інша', 49.80)])
       get '/route/T30'
       expect(last_response.status).to eq(200)
-      expect(last_response.body).to include('Початок – Кінець', '>Інша<')
+      expect(last_response.body).to include('>Початок<', '>Інша<')
 
       stub_line(there, [])
       get '/route/T30'
@@ -1051,12 +1062,14 @@ RSpec.describe App do
       expect(last_response.status).to eq(404)
     end
 
-    it 'returns 503 rather than cache a plate without the stop list' do
-      stub_line(there, there.reverse)
-      stub_request(:get, "#{API_BASE}/stops.json").to_return(status: 500)
-      get '/route/T30'
-      expect(last_response.status).to eq(503)
-      expect(last_response.headers['Cache-Control']).to include('no-store')
+    %w[stops routes].each do |list|
+      it "returns 503 rather than cache a plate without the #{list} list" do
+        stub_line(there, there.reverse)
+        stub_request(:get, "#{API_BASE}/#{list}.json").to_return(status: 500)
+        get '/route/T30'
+        expect(last_response.status).to eq(503)
+        expect(last_response.headers['Cache-Control']).to include('no-store')
+      end
     end
   end
 end

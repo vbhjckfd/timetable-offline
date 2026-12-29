@@ -529,20 +529,20 @@ RSpec.describe '#line_columns' do
   def stops(*names) = names.map { |n| { 'name' => n } }
 
   # The way back is given as the API lists it: from the far end home.
-  def columns(out, back) = line_columns([stops(*out), stops(*back)]).map { |c| [c[:name], c[:way], c[:split]] }
+  def columns(out, back) = line_columns([stops(*out), stops(*back)]).map { |c| [c[:name], c[:way]] }
 
   it 'gives a stop served both ways one column' do
-    expect(columns(%w[A B C], %w[C B A])).to eq([['A', :both, false], ['B', :both, false], ['C', :both, false]])
+    expect(columns(%w[A B C], %w[C B A])).to eq([['A', :both], ['B', :both], ['C', :both]])
   end
 
-  it 'marks a stop served one way only, without splitting the line' do
-    expect(columns(%w[A B C], %w[C A])).to eq([['A', :both, false], ['B', :out, false], ['C', :both, false]])
-    expect(columns(%w[A C], %w[C B A])).to eq([['A', :both, false], ['B', :back, false], ['C', :both, false]])
+  it 'marks a stop served one way only' do
+    expect(columns(%w[A B C], %w[C A])).to eq([['A', :both], ['B', :out], ['C', :both]])
+    expect(columns(%w[A C], %w[C B A])).to eq([['A', :both], ['B', :back], ['C', :both]])
   end
 
-  it 'splits the line where the two ways use different stops, taking turns' do
+  it 'takes turns where the two ways use different stops' do
     expect(columns(%w[A P Q Z], %w[Z Y X A])).to eq(
-      [['A', :both, false], ['P', :out, true], ['X', :back, true], ['Q', :out, true], ['Y', :back, true], ['Z', :both, false]]
+      [['A', :both], ['P', :out], ['X', :back], ['Q', :out], ['Y', :back], ['Z', :both]]
     )
   end
 
@@ -550,5 +550,40 @@ RSpec.describe '#line_columns' do
     line = line_columns([stops('A', 'B', 'B'), stops('B', 'A')])
     expect(line.map { |c| c[:name] }).to eq(%w[A B])
     expect(line.last[:poles].length).to eq(3)
+  end
+end
+
+RSpec.describe '#line_lanes' do
+  def route(name, type) = { name: name, type: type, color: '#000000' }
+
+  let(:t22) { route('t22', :trol) }
+  let(:t27) { route('t27', :trol) }
+  let(:tram) { route('t9', :tram) }
+
+  # One array of transfers per stop; a stop in one_way is served one way only.
+  def lanes(type, transfers, one_way: [])
+    columns = transfers.each_with_index.map { |ts, i| { transfers: ts, way: one_way.include?(i) ? :out : :both } }
+    line_lanes(columns, type).map { |l| [l[:route][:name], l[:stops], l[:slot]] }
+  end
+
+  it 'runs only the same kind beside a tram or trolleybus' do
+    expect(lanes(:trol, [[t22], [t22, tram], []])).to eq([['t22', [0, 1], 0]])
+  end
+
+  it 'runs both electric kinds beside a bus, but not one that only crosses it' do
+    expect(lanes(:bus, [[tram], [tram], [t22]])).to eq([['t9', [0, 1], 0]])
+  end
+
+  it 'breaks a lane at a stop both ways serve without it, but not at a one-way stop' do
+    expect(lanes(:trol, [[], [t22], [], [t22], []])).to eq([['t22', [1], 0], ['t22', [3], 0]])
+    expect(lanes(:trol, [[], [t22], [], [t22], []], one_way: [2])).to eq([['t22', [1, 3], 0]])
+  end
+
+  it 'has no lane for a route met only at the terminus' do
+    expect(lanes(:trol, [[t22], [], [t27]])).to eq([])
+  end
+
+  it 'puts lanes that overlap or touch in different slots, the longest nearest the line' do
+    expect(lanes(:trol, [[t27], [t22, t27], [t22], [t22]])).to eq([['t22', [1, 2, 3], 0], ['t27', [0, 1], 1]])
   end
 end
